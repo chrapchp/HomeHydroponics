@@ -1,56 +1,39 @@
+#include <DebugLog.h>
+
 #include "DA_HASelect.h"
-#include <avr/eeprom.h>
+
 #include <Streaming.h>
-DA_HASelect::DA_HASelect(const char *uniqueId, int eepromAddr, const char *name)
+//  DA_HASelect(const char *uniqueId, const Preferences *prefMgr, char *name = nullptr)
+//     : HASelect(uniqueId)
+DA_HASelect::DA_HASelect(const char *uniqueId, Preferences *prefMgr, const char *name)
     : HASelect(uniqueId)
 {
     if (name != nullptr)
     {
         setName(name);
     }
-
-    setEEPROMAddr(eepromAddr);
-}
-
-void DA_HASelect::setEEPROMAddr(int aEEPROMAddr)
-{
-    eepromAddr = aEEPROMAddr;
-}
-
-bool DA_HASelect::persist(int8_t index)
-{
-    if (eepromAddr != -1)
+    else{
+        setName(uniqueId);
+    }
+    if (prefMgr != nullptr)
     {
-        if (index >= 0 && index < maxOptions)
-        {
-            int16_t writeVal = index;
-
-            //   setCurrentState(index);
-
-            eeprom_write_block((const void *)&writeVal, (void *)eepromAddr,
-                               sizeof(writeVal));
-
-            return true;
-        }
+        preferences = prefMgr;
     }
 }
 
-int8_t DA_HASelect::load()
-{
-    if (eepromAddr != -1)
-    {
-        int16_t index = -1;
-        eeprom_read_block((void *)&index, (void *)eepromAddr, sizeof(index));
+// bool DA_HASelect::persist()
+// {
+//     HASelect::getName();
+//     HASelect::uniqueId;
 
-        if (index >= 0 && index < maxOptions)
-        {
+//     return false;
+// }
 
-            setCurrentState(int8_t(index));
-            return index;
-        }
-    }
-    return -1;
-}
+// int8_t DA_HASelect::load()
+// {
+
+//     return -1;
+// }
 
 void DA_HASelect::setOptions(const char *options)
 {
@@ -79,4 +62,40 @@ uint8_t DA_HASelect::countOptions(const char *options)
 uint8_t DA_HASelect::getMaxOptions()
 {
     return maxOptions; // Return the number of options
+}
+
+bool DA_HASelect::persist(int8_t index)
+{
+    if (preferences == nullptr)
+    {
+        return false;
+    }
+
+    if (index >= 0 && index < maxOptions)
+    {
+        preferences->putUShort(getName(), index);
+        LOG_TRACE("Persisted index", index, "for select", getName());
+        return true;
+    }
+    else
+    {
+        return false; // Invalid index
+    }
+}
+int8_t DA_HASelect::load()
+{
+
+    int16_t index = preferences->getUShort(getName(), 0);
+
+    if (index >= 0 && index < maxOptions)
+    {
+
+        setState(index, true);
+        setCurrentState(int8_t(index));
+        LOG_TRACE("Loaded index", index, "for select", getName(), "recall state:", getCurrentState());
+        
+        return index;
+    }
+
+    return -1;
 }

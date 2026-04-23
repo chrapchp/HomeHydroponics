@@ -12,3 +12,5 @@ lib/IOLib
 
 .vscode
 .pio
+src/secrets.h
+src/test.yaml

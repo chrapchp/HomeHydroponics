@@ -9,6 +9,7 @@
  *
  *  @section DESCRIPTION
  *   2025Sep15 = Converted to home assistant integration
+ *   2026Jan25 = converted to ESP32-S3
  *
  */
 
@@ -19,11 +20,16 @@
 #include <DallasTemperature.h>
 #include <Wire.h>      // for RTC
 #include <DS3232RTC.h> // http://github.com/JChristensen/DS3232RTC
-#include <avr/eeprom.h>
-#include <avr/wdt.h>
+#include <WiFi.h>
+#include <WiFiManager.h>
+
+#include <Preferences.h> // for EEPROM emulation
+
 #include <Streaming.h>
 #include <Adafruit_Sensor.h>
-#include <DHT.h> // DHT-22 humidity sensor
+// #include <DHT.h> // DHT-22 humidity sensor
+
+#include <ArduinoJson.h>
 
 #include <DebugLog.h>
 // #include <MemoryFree.h>
@@ -33,7 +39,7 @@
 #include <DA_DiscreteInput.h>
 #include <DA_DiscreteOutput.h>
 #include <DA_DiscreteOutputTmr.h>
-#include <DA_HOASwitch.h>
+// #include <DA_HOASwitch.h>
 #include <DA_AtlasPH.h>
 #include <DA_AtlasEC.h>
 // #include <DA_PeristalticPump.h>
@@ -41,124 +47,9 @@
 
 #include "hydroponics.h"
 #include "DA_HASelect.h"
-// #include "DA_NutrientController.h"
+#include "secrets.h"
 
-#define DEFAULT_LIGHTS_ON_ALARM_TIME 1519992000       // AlarmHMS (5, 0, 0)
-#define DEFAULT_LIGHTS_OFF_ALARM_TIME 1520056800      // AlarmHMS (23, 0, 0)
-#define DEFAULT_HEATING_PAD_ON_TIME 1542034800        // AlarmHMS (8, 0, 0)
-#define DEFAULT_HEATING_PAD_OFF_TIME 1542067200       // AlarmHMS (17, 0, 0)
-#define DEFAULT_RESET_TIME 1519974000                 // AlarmHMS(0, 0, 0) //
-                                                      // midnight
-#define DEFAULT_CIRCULATION_PUMP_ON_DURATION 15 * 60  // 15 min * 60 s
-#define DEFAULT_CIRCULATION_PUMP_OFF_DURATION 45 * 60 // 45 min * 60 s
-#define DEFAULT_FAN_ON_DURATION 30 * 60               // 30 min * 60 s
-#define DEFAULT_FAN_OFF_DURATION 30 * 60              // 30 min * 60 s
-
-// Flow Max DS-01230-D2 12V 3.3 GPM Water Pump Duty cycle 5 minutes on 10 minutes off
-#define DEFAULT_DRAIN_PUMP_ON_DURATION 5 * 60
-#define DEFAULT_DRAIN_PUMP_OFF_DURATION 10 * 60
-
-#define DEFAULT_HEARTBEAT_DURATION 2 // seconds
-
-#define DEFAULT_PH_AUTO_VOLUME 5    // ml
-#define DEFAULT_PH_AUTO_INTERVAL 60 // s
-#define DEFAULT_PH_MANUAL_VOLUME 5  // ml
-
-#define DEFAULT_N1N2_AUTO_VOLUME 10   // ml
-#define DEFAULT_N1N2_AUTO_INTERVAL 60 // s
-#define DEFAULT_N1N2_MANUAL_VOLUME 25 // ml
-#define DEFAULT_PH_SETPOINT 60        // * 10
-#define DEFAULT_EC_SETPOINT 1100      // uS/cm
-#define DEFAULT_XIC_MODE 2            // off
-
-#define STRLEN(s) (sizeof(s) / sizeof(s[0]))
-
-#define EventHMS(_hr_, _min_, \
-                 _sec_) (_hr_ * 60 * 60 * 60 + _min_ * 60 * 60 + _sec_)
-
-// #define HOST_COMMAND_CHECK_INTERVAL  1000
-#define ALARM_REFRESH_INTERVAL 10
-
-const uint32_t DEFAULT_TIME = 1000188000;
-
-#define EEPROM_CONFIGURED 2       // this value stored at address CONFIG_FLAG_ADDR
-#define EEPROM_CONFIG_FLAG_ADDR 0 // is 0 if nothing was written
-#define EEPROM_GROWING_CHAMBER_ON_TIME_ADDR EEPROM_CONFIG_FLAG_ADDR + sizeof(uint8_t)
-#define EEPROM_GROWING_CHAMBER_OFF_TIME_ADDR EEPROM_GROWING_CHAMBER_ON_TIME_ADDR + sizeof(time_t)
-#define EEPROM_SEEDING_AREA_ON_TIME_ADDR EEPROM_GROWING_CHAMBER_OFF_TIME_ADDR + sizeof(time_t)
-#define EEPROM_SEEDING_AREA_OFF_TIME_ADDR EEPROM_SEEDING_AREA_ON_TIME_ADDR + sizeof(time_t)
-#define EEPROM_FAN_ON_DURATION_ADDR EEPROM_SEEDING_AREA_OFF_TIME_ADDR + sizeof(time_t)
-#define EEPROM_FAN_OFF_DURATION_ADDR EEPROM_FAN_ON_DURATION_ADDR + sizeof(time_t)
-#define EEPROM_CIRCULATION_PUMP_ON_DURATION_ADDR EEPROM_FAN_OFF_DURATION_ADDR + sizeof(uint16_t)
-#define EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR \
-  EEPROM_CIRCULATION_PUMP_ON_DURATION_ADDR + sizeof(uint16_t)
-#define EEPROM_PH_SETPOINT_ADDR \
-  EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR + sizeof(uint16_t)
-#define EEPROM_EC_SETPOINT_ADDR \
-  EEPROM_PH_SETPOINT_ADDR + sizeof(uint16_t)
-#define EEPROM_N1N2_MANUAL_VOL_ADDR \
-  EEPROM_EC_SETPOINT_ADDR + sizeof(uint16_t)
-#define EEPROM_N1N2_AUTO_VOL_ADDR \
-  EEPROM_N1N2_MANUAL_VOL_ADDR + sizeof(uint16_t)
-#define EEPROM_PH_AUTO_VOL_ADDR \
-  EEPROM_N1N2_AUTO_VOL_ADDR + sizeof(uint16_t)
-#define EEPROM_PH_AUTO_INTERVAL_ADDR \
-  EEPROM_PH_AUTO_VOL_ADDR + sizeof(uint16_t)
-#define EEPROM_PH_MANUAL_VOL_ADDR \
-  EEPROM_PH_AUTO_INTERVAL_ADDR + sizeof(uint16_t)
-#define EEPROM_N1N2_AUTO_INTERVAL_ADDR \
-  EEPROM_PH_MANUAL_VOL_ADDR + sizeof(uint16_t)
-#define EEPROM_N1N2_MODE_ADDR \
-  EEPROM_N1N2_AUTO_INTERVAL_ADDR + sizeof(uint16_t)
-#define EEPROM_PH_DOWN_HOA_ADDR \
-  EEPROM_N1N2_MODE_ADDR + sizeof(uint16_t)
-
-// Circ pump - EEPROM is baked offset skip bad address +12
-#define EEPROM_HS_105HOA_ADDR \
-  EEPROM_PH_DOWN_HOA_ADDR + 12 * sizeof(uint16_t)
-
-// fan pump
-#define EEPROM_HS_101HOA_ADDR \
-  EEPROM_HS_105HOA_ADDR + sizeof(uint16_t)
-
-// seeding
-#define EEPROM_HS_102HOA_ADDR \
-  EEPROM_HS_101HOA_ADDR + sizeof(uint16_t)
-
-// GC
-#define EEPROM_HS_103HOA_ADDR \
-  EEPROM_HS_102HOA_ADDR + sizeof(uint16_t)
-
-// heading pad
-#define EEPROM_HS_104HOA_ADDR \
-  EEPROM_HS_103HOA_ADDR + sizeof(uint16_t)
-#define EEPROM_HEATING_PAD_ON_TIME_ADDR EEPROM_HS_104HOA_ADDR + \
-                                            sizeof(uint16_t)
-#define EEPROM_HEATING_PAD_OFF_TIME_ADDR EEPROM_HEATING_PAD_ON_TIME_ADDR + \
-                                             sizeof(uint16_t)
-
-#define EEPROM_DRAIN_PUMP_ON_DURATION_ADDR EEPROM_HEATING_PAD_OFF_TIME_ADDR + \
-                                               sizeof(uint16_t)
-#define EEPROM_DRAIN_PUMP_OFF_DURATION_ADDR \
-  EEPROM_DRAIN_PUMP_ON_DURATION_ADDR + sizeof(uint16_t)
-
-#define EEPROM_PH_HIGH_CAL_EPOCH_ADDR \
-  EEPROM_DRAIN_PUMP_OFF_DURATION_ADDR + sizeof(time_t)
-
-#define EEPROM_PH_MID_CAL_EPOCH_ADDR \
-  EEPROM_PH_HIGH_CAL_EPOCH_ADDR + sizeof(time_t)
-
-#define EEPROM_PH_LOW_CAL_EPOCH_ADDR \
-  EEPROM_PH_MID_CAL_EPOCH_ADDR + sizeof(time_t)
-
-#define EEPROM_EC_DRY_CAL_EPOCH_ADDR \
-  EEPROM_PH_LOW_CAL_EPOCH_ADDR + sizeof(time_t)
-
-#define EEPROM_EC_HIGH_CAL_EPOCH_ADDR \
-  EEPROM_EC_DRY_CAL_EPOCH_ADDR + sizeof(time_t)
-
-#define EEPROM_EC_LOW_CAL_EPOCH_ADDR \
-  EEPROM_EC_HIGH_CAL_EPOCH_ADDR + sizeof(time_t)
+Preferences appPreferences;
 
 Stream *debugOutputStream = NULL;
 
@@ -167,14 +58,11 @@ Stream *debugOutputStream = NULL;
 // Home Assistant integration
 
 HADevice device(defaultMAC, sizeof(defaultMAC));
-EthernetClient ethernetClient;
-HAMqtt mqttClient(ethernetClient, device, 32);
+// HADevice device(deviceID);
+WiFiClient wifiClient;
+HAMqtt mqttClient(wifiClient, device, 34);
 
-const char *ORGNAME = "Cogito Methods";
-const char *APPVERSION = "2.0.0";
-const char *MODEL = "Mega";
-const char *APP_NAME = "Grow Room";
-const char *MANUFACTURER = "Cogito";
+HAButton deviceResetDefaults(RESET_TO_DEFAULTS_KEY);
 
 HASensorNumber phSensor("ph", HASensorNumber::PrecisionP1);
 HASensorNumber ecSensor("ec", HASensorNumber::PrecisionP1);
@@ -182,7 +70,7 @@ HASensorNumber nutrientTempSensor("nutrientTemp", HASensorNumber::PrecisionP1);
 
 HABinarySensor fanStatus("fanStatus");
 HABinarySensor circulationPumpStatus("circulationPumpStatus");
-// HABinarySensor drainPumpStatus("drainPumpStatus");
+// // HABinarySensor drainPumpStatus("drainPumpStatus");
 HABinarySensor heatingPadStatus("heatingPadStatus");
 HABinarySensor growingChamberLEDStatus("growingChamberLEDStatus");
 HABinarySensor seedingAreaLEDStatus("seedingAreaLEDStatus");
@@ -190,59 +78,53 @@ HABinarySensor heartBeatStatus("heartBeatStatus");
 HABinarySensor inletValveStatus("inletValveStatus");
 HABinarySensor binLevelHigh("binLevelHigh");
 
-DA_HASelect circulationPumpHOA("circulationPumpHOA", EEPROM_HS_105HOA_ADDR);
-DA_HASelect seedingAreaLEDHOA("seedingAreaLEDHOA", EEPROM_HS_102HOA_ADDR);
-DA_HASelect growingChamberLEDHOA("growingChamberLEDHOA", EEPROM_HS_103HOA_ADDR);
-DA_HASelect heatingPadHOA("heatingPadHOA", EEPROM_HS_104HOA_ADDR);
-DA_HASelect fanHOA("fanHOA", EEPROM_HS_101HOA_ADDR);
+// DA_HASelect circulationPumpHOA("circulationPumpHOA");
+
+DA_HASelect circulationPumpHOA(nutrientPumpHOAState, &appPreferences);
+DA_HASelect seedingAreaLEDHOA(seedingAreaLEDHOAState, &appPreferences);
+DA_HASelect growingChamberLEDHOA(growRoomLEDHOAState, &appPreferences);
+DA_HASelect heatingPadHOA(seedingAreaHeatingPadHOAState, &appPreferences);
+DA_HASelect fanHOA(growRoomfanHOAState, &appPreferences);
 
 HASelect phCalSel("phCalSel");
 HASelect ecCalSel("ecCalSel");
 
 HANumber circulationPumpOnDuration("circulationPumpOnDuration",
-                                   HASensorNumber::PrecisionP0); // seconds);
+                                   HASensorNumber::PrecisionP0); // seconds;
 
 HANumber circulationPumpOffDuration("circulationPumpOffDuration",
-                                    HASensorNumber::PrecisionP0); // seconds);
+                                    HASensorNumber::PrecisionP0); // seconds;
 
 HANumber fanOnDuration("fanOnDuration",
-                       HASensorNumber::PrecisionP0); // seconds);
+                       HASensorNumber::PrecisionP0); // seconds;
 
 HANumber fanOffDuration("fanOffDuration",
-                        HASensorNumber::PrecisionP0); // seconds);
+                        HASensorNumber::PrecisionP0); // seconds;
 
 HASensorNumber circulationPumpOnDurationPV("circulationPumpOnDurationPV",
-                                           HASensorNumber::PrecisionP0); // seconds);
+                                           HASensorNumber::PrecisionP0); // seconds;
 HASensorNumber circulationPumpOffDurationPV("circulationPumpOffDurationPV",
-                                            HASensorNumber::PrecisionP0); // seconds);
+                                            HASensorNumber::PrecisionP0); // seconds;
 HASensorNumber fanOnDurationPV("fanOnDurationPV",
-                               HASensorNumber::PrecisionP0); // seconds);
+                               HASensorNumber::PrecisionP0); // seconds;
 HASensorNumber fanOffDurationPV("fanOffDurationPV",
-                                HASensorNumber::PrecisionP0); // seconds);
+                                HASensorNumber::PrecisionP0); // seconds;
 
 HANumber growingChamberLEDOnTime("growingChamberLEDOnTime",
-                                 HASensorNumber::PrecisionP0); // seconds);
+                                 HASensorNumber::PrecisionP0); // seconds;
 HANumber growingChamberLEDOffTime("growingChamberLEDOffTime",
-                                  HASensorNumber::PrecisionP0); // seconds);
+                                  HASensorNumber::PrecisionP0); // seconds;
 
 HANumber seedingAreaLEDOnTime("seedingAreaLEDOnTime",
-                              HASensorNumber::PrecisionP0); // seconds);
+                              HASensorNumber::PrecisionP0); // seconds;
 HANumber seedingAreaLEDOffTime("seedingAreaLEDOffTime",
-                               HASensorNumber::PrecisionP0); // seconds);
+                               HASensorNumber::PrecisionP0); // seconds;
 
 HANumber seedingAreaPadOnTime("seedingAreaPadOnTime",
-                              HASensorNumber::PrecisionP0); // seconds);
+                              HASensorNumber::PrecisionP0); // seconds;
 HANumber seedingAreaPadOffTime("seedingAreaPadOffTime",
-                               HASensorNumber::PrecisionP0); // seconds);
+                               HASensorNumber::PrecisionP0); // seconds;
 HANumber rtcTime("rtcTime", HASensorNumber::PrecisionP0);    // epoch time
-#define HOA_HAND 0
-#define HOA_OFF 1
-#define HOA_AUTO 2
-
-const char *hoaOptions = "Hand;Off;Auto";
-const char *calOptions = "High;Mid-Dry;Low;Clear";
-const char *customStateTopic = "aha/deadbe0001fc/batch/state";
-const char *customCmdTopic = "aha/deadbe0001fc/calibrate/cmd_t";
 
 void onHOACommand(int8_t, HASelect *);
 
@@ -258,11 +140,12 @@ void onGrowingChamberLEDTimeCommand(const HANumeric value,
 void onSeedingAreaLEDTimeCommand(const HANumeric value,
                                  HANumber *sender);
 
-void seedingAreaPadTimeCommand(const HANumeric value,
-                               HANumber *sender);
+void onSeedingAreaPadTimeCommand(const HANumeric value,
+                                 HANumber *sender);
 
 void setBoardTime(const HANumeric number, HANumber *sender);
 
+void onButtonCommand(HAButton *sender);
 // refresh intervals
 const uint32_t POLL_CYCLE_MS = 2 * 1000;                       // every 2 s
 const uint32_t TEMPERATURE_COMPENSATE_CYCLE = 60 * 60 * 1000L; // every hour
@@ -281,24 +164,14 @@ DA_AtlasEC AT_002 = DA_AtlasEC(EC_DEFAULT_I2C_ADDRESS);
 time_t alarmTimeToUTC(time_t localAlarmTime);
 time_t eventTimeToLocal(time_t utcAlarmTime);
 void do_ONP_SPoll();
-void on_RemoteLocalToggle(bool state,
-                          int aPin);
 
 void doOnTemperatureCompensate();
 void onIdle();
-void EEPROMLoadConfig();
-time_t EEPROMReadTimeEntry(uint16_t atAddress);
-void EEPROMWriteTimeEntry(time_t epoch,
-                          uint16_t atAddress);
-void EEPROMWriteDefaultConfig();
-void EEPROMWriteUint16(uint16_t duration,
-                       uint16_t atAddress);
+void loadConfig();
 
-void initOneWire();
-void initOneWireDevice(DeviceAddress aDevice,
-                       uint8_t aIndex);
-uint16_t isEEPROMConfigured();
-uint16_t EEPROMReadUint16(uint16_t atAddress);
+void initAppDefaults();
+
+bool isAppConfigured();
 
 void on_Circulation_Pump_Process(int8_t state);
 // void on_DrainPump_Process(bool state,
@@ -308,6 +181,10 @@ void on_HeatingPad_Process(int8_t state);
 void on_Fan_Process(int8_t state);
 void on_InletValve_Process(bool state,
                            int aPin);
+
+void on_HS001B_Process(bool state,
+                       int aPin);
+
 void on_SeedingAreaLED_Process(int8_t state);
 
 void onAtlasECSample(IO_TYPE type,
@@ -315,124 +192,85 @@ void onAtlasECSample(IO_TYPE type,
 void onAtlasPhSample(IO_TYPE type,
                      float value);
 
-void printOneWireAddress(Stream *debugOutputStream,
-                         DeviceAddress aDeviceAddress,
-                         bool aCR);
-
 void refreshDiscreteInputs();
 void refreshDiscreteOutputs();
 
 void setupRTC();
-#if defined(PROCESS_TERMINAL)
-void dateTimeToBuffer(time_t aTime,
-                      char *bufferMem);
-void timeToBuffer(time_t aTime,
-                  char *bufferMem);
-#endif
 
-void on_watchdogTimerEvent(bool state);
-
-#ifdef ENABLE_AMBIENT_T_H
-// DHT-22 - one wire type humidity sensor (won't work with one wire lib)
-#define DHT_BUS_PIN 5
-DHT AT_101 = DHT(DHT_BUS_PIN, DHT22);
-float AT_101T = NAN;
-float AT_101H = NAN;
-float AT_101HI = NAN;
-#endif
 // atlas sensor
 IO_TYPE currentIOType = i2c_ph;
 
 // One Wire
 //
 //
-DeviceAddress ambientTemperatureAddress =
-    {
-        0x28, 0x6F, 0xE3, 0xA0, 0x04, 0x00, 0x00, 0x5A};
+// DeviceAddress ambientTemperatureAddress =
+//     {
+//         0x28, 0x6F, 0xE3, 0xA0, 0x04, 0x00, 0x00, 0x5A};
 
 float TT_001T = 0.0f;
-DeviceAddress mixtureTemperatureAddress =
-    {
-        0x28, 0xFF, 0xF4, 0xF6, 0x84, 0x16, 0x05, 0x0C};
+// DeviceAddress mixtureTemperatureAddress =
+//     {
+//         0x28, 0xFF, 0xF4, 0xF6, 0x84, 0x16, 0x05, 0x0C};
 
-#define WIRE_BUS_PIN 6 // pin
 #define ONE_TEMPERATURE_PRECISION 9
-OneWire oneWire(WIRE_BUS_PIN);
+OneWire oneWire(ONE_WIRE_PIN);
 DallasTemperature sensors(&oneWire);
 
 // Analog Inputs
 //
 
-
-// from top,  0-> undefined Water Level present value in cm
-
 // Discete Outputs
-// DO 36 AC spares
-// DO DC 39, 41,42,43 spares
-//
-// Seeding LED 120 VAC
-DA_DiscreteOutput DY_102 = DA_DiscreteOutput(31, LOW);
 
-// Heating Pad
-DA_DiscreteOutput DY_104 = DA_DiscreteOutput(35, LOW);
+// //
+// // Seeding LED 120 VAC
+DA_DiscreteOutput XY_002 = DA_DiscreteOutput(XY_002_PIN, HIGH);
 
-// Growing Chamber LED
-DA_DiscreteOutput DY_103 = DA_DiscreteOutput(32, LOW);
+// // Heating Pad
+DA_DiscreteOutput DY_001 = DA_DiscreteOutput(DY_002_PIN, HIGH);
 
-// Heartbeat LEDdebugOutputStream
-DA_DiscreteOutputTmr HY_001 = DA_DiscreteOutputTmr(13,
-                                                   LOW,
+// // Growing Chamber LED 120V AC
+DA_DiscreteOutput XY_001 = DA_DiscreteOutput(XY_001_PIN, HIGH);
+
+// // Heartbeat LEDdebugOutputStream
+DA_DiscreteOutputTmr OY_001 = DA_DiscreteOutputTmr(OY_001_PIN,
+                                                   HIGH,
                                                    DEFAULT_HEARTBEAT_DURATION,
                                                    DEFAULT_HEARTBEAT_DURATION);
 
-// Circulation Pump -> 120V AC
-// DA_DiscreteOutputTmr PY_001 = DA_DiscreteOutputTmr(33,
-//                                                    LOW,
-//                                                    DEFAULT_CIRCULATION_PUMP_ON_DURATION,
-//                                                    DEFAULT_CIRCULATION_PUMP_OFF_DURATION);
+// // Circulation/Drain Pump 12 VDC
 
-// Circulation/Drain Pump 12 VDC
-
-DA_DiscreteOutputTmr PY_001 = DA_DiscreteOutputTmr(38,
-                                                   LOW,
+DA_DiscreteOutputTmr PY_001 = DA_DiscreteOutputTmr(PY_001_PIN,
+                                                   HIGH,
                                                    DEFAULT_CIRCULATION_PUMP_ON_DURATION,
                                                    DEFAULT_CIRCULATION_PUMP_OFF_DURATION);
 
-// Fan -> 120V AC
-DA_DiscreteOutputTmr FY_001 = DA_DiscreteOutputTmr(34,
-                                                   LOW,
+// // // Fan -> 120V AC
+DA_DiscreteOutputTmr FY_001 = DA_DiscreteOutputTmr(FY_001_PIN,
+                                                   HIGH,
                                                    DEFAULT_FAN_ON_DURATION,
                                                    DEFAULT_FAN_OFF_DURATION);
 
-// Inlet H20 Valve 12 VDC
-DA_DiscreteOutput VY_001A = DA_DiscreteOutput(37, LOW);
+// // Inlet H20 Valve 12 VDC
+DA_DiscreteOutput VY_001A = DA_DiscreteOutput(VY_001A_PIN, HIGH);
 
-// Drain Pump 12 VDC
-// DA_DiscreteOutputTmr PY_002 = DA_DiscreteOutputTmr(38,
-//                                                   LOW,
-//                                                   DEFAULT_DRAIN_PUMP_ON_DURATION,
-//                                                   DEFAULT_DRAIN_PUMP_OFF_DURATION);
-// DA_DiscreteOutput PY_002 = DA_DiscreteOutput(38, LOW);
-
-// Discrete Inputs
-//
-// Nutrient Mixture Tag Hi-Hi Level switch 0=Hi-Hi
-DA_DiscreteInput LSHH_002 = DA_DiscreteInput(42,
+// // Discrete Inputs
+// //
+// // Nutrient Mixture Tag Hi-Hi Level switch 0=Hi-Hi
+DA_DiscreteInput LSHH_001 = DA_DiscreteInput(LSHH_001_PIN,
                                              DA_DiscreteInput::ToggleDetect,
                                              true);
 
-// Drain pump Hand Status: Start/Stop
-// DA_DiscreteInput HS_001 = DA_DiscreteInput(43,
-//                                            DA_DiscreteInput::ToggleDetect,
-//                                            true);
+// // Smoke Detector
+// // DA_DiscreteInput SSH_101 = DA_DiscreteInput(9);
 
-// Smoke Detector
-// DA_DiscreteInput SSH_101 = DA_DiscreteInput(9);
-
-// Inlet H20 Open/Close
-DA_DiscreteInput HS_002 = DA_DiscreteInput(49,
+// // Inlet H20 Open/Close
+DA_DiscreteInput HS_001 = DA_DiscreteInput(HS_001_PIN,
                                            DA_DiscreteInput::ToggleDetect,
                                            true);
+
+DA_DiscreteInput HS_001B = DA_DiscreteInput(HS_001B_PIN,
+                                            DA_DiscreteInput::ToggleDetect,
+                                            true);
 
 TimeChangeRule usMDT =
     {
@@ -462,21 +300,18 @@ OnOffControlEntry heatingPad;
 
 DA_NonBlockingDelay KI_001 =
     DA_NonBlockingDelay(POLL_CYCLE_MS, do_ONP_SPoll);
-#ifdef ENABLE_FLOWMETER
-DA_NonBlockingDelay KI_002 = DA_NonBlockingDelay(FLOW_CALC_PERIOD_MS,
-                                                 doOnCalcFlowRate);
-#endif
+
 DA_NonBlockingDelay KI_003 = DA_NonBlockingDelay(TEMPERATURE_COMPENSATE_CYCLE,
                                                  doOnTemperatureCompensate);
 
 DA_NonBlockingDelay idlTmr = DA_NonBlockingDelay(PUBLISH_INTERVAL,
                                                  onIdle);
 
-
-DS3232RTC RTC;                                                 
+DS3232RTC RTC;
 void onMQTTMessage(const char *topic, const uint8_t *payload, uint16_t length)
 {
 
+  // LOG_TRACE("Received MQTT message on topic", topic, "with payload length", length);
   if (strcmp(topic, customCmdTopic) == 0)
   {
     LOG_TRACE("TOPIC", topic);
@@ -501,25 +336,41 @@ void onMQTTMessage(const char *topic, const uint8_t *payload, uint16_t length)
 void onMQTTConnected()
 {
   mqttClient.subscribe(customCmdTopic);
+
+  // mqttClient.subscribe("aha/deadbe0001fc/seedingAreaPadOffTime/cmd_t");
 }
 
 void setup()
 {
 
-  wdt_disable();
-  delay(3000);
-  wdt_enable(WDTO_8S);
-
 #ifdef DBG_LOG
   Serial.begin(115200);
+  delay(500);
+  Serial.println("\n\nHome Hydroponics System Starting...");
   debugOutputStream = &Serial;
 #endif
 
-  Ethernet.begin(defaultMAC, defaultIP, defaultGateway, defaultSubnet);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  while (WiFi.status() != WL_CONNECTED)
+  {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWiFi connected");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+
+  appPreferences.begin(APP_NAME, false);
+
   device.setName(APP_NAME);
   device.setSoftwareVersion(APPVERSION);
   device.setManufacturer(MANUFACTURER);
   device.setModel(MODEL);
+
+  deviceResetDefaults.onCommand(onButtonCommand);
+  deviceResetDefaults.setIcon("mdi:restore");
+  deviceResetDefaults.setName("Reset to Defaults");
 
   phSensor.setIcon("mdi:ph");
   phSensor.setName("pH");
@@ -541,8 +392,6 @@ void setup()
 
   circulationPumpStatus.setIcon("mdi:sprinkler-fire");
   circulationPumpStatus.setName("CP Status");
-  // drainPumpStatus.setIcon("mdi:water-pump");
-  // drainPumpStatus.setName("Drain Pump Status");
 
   heatingPadStatus.setIcon("mdi:radiator");
   heatingPadStatus.setName("Heating Pad Status");
@@ -598,7 +447,7 @@ void setup()
   circulationPumpOnDuration.setIcon("mdi:timer-edit-outline");
   circulationPumpOnDuration.setUnitOfMeasurement("s");
   circulationPumpOnDuration.onCommand(&onCirculationPumpDurationCommand);
-  circulationPumpOnDuration.setMax(10 * 60); // 10 minutes
+  circulationPumpOnDuration.setMax(60 * 60); // 10 minutes
   circulationPumpOnDuration.setMin(10);      // seconds
 
   circulationPumpOnDurationPV.setName("CP On PV");
@@ -655,14 +504,14 @@ void setup()
   seedingAreaPadOnTime.setName("SA Pad On SP");
   seedingAreaPadOnTime.setIcon("mdi:clock-digital");
   seedingAreaPadOnTime.setUnitOfMeasurement("s");
-  seedingAreaPadOnTime.onCommand(&seedingAreaPadTimeCommand);
+  seedingAreaPadOnTime.onCommand(&onSeedingAreaPadTimeCommand);
   seedingAreaPadOnTime.setMax(2147483647); // 2038
   seedingAreaPadOnTime.setMin(0);          // seconds
 
-  seedingAreaPadOffTime.setName("SA PAD Off SP");
+  seedingAreaPadOffTime.setName("SA Pad Off SP");
   seedingAreaPadOffTime.setIcon("mdi:clock-digital");
   seedingAreaPadOffTime.setUnitOfMeasurement("s");
-  seedingAreaPadOffTime.onCommand(&seedingAreaPadTimeCommand);
+  seedingAreaPadOffTime.onCommand(&onSeedingAreaPadTimeCommand);
   seedingAreaPadOffTime.setMax(2147483647); // 2038
   seedingAreaPadOffTime.setMin(0);          // seconds
 
@@ -687,20 +536,20 @@ void setup()
   rtcTime.setMax(2147483647); // 2038
   rtcTime.onCommand(&setBoardTime);
 
-  randomSeed(analogRead(0));
+  randomSeed(esp_random());
 
-  HS_002.setPollingInterval(500);   // ms
-  LSHH_002.setDebounceTime(1000);   // float switch bouncing around
-  LSHH_002.setPollingInterval(500); // ms
-  HS_002.setOnEdgeEvent(&on_InletValve_Process);
-  LSHH_002.setOnEdgeEvent(&on_InletValve_Process);
-  // HS_001.setPollingInterval(200); // ms
-  // HS_001.setDebounceTime( 110);
-  // HS_001.setOnEdgeEvent(&on_DrainPump_Process);
+  //   randomSeed(analogRead(0));
 
-  // 1-wire
+  HS_001.setPollingInterval(500);   // ms
+  HS_001B.setPollingInterval(500);  // ms
+  LSHH_001.setDebounceTime(1000);   // float switch bouncing around
+  LSHH_001.setPollingInterval(500); // ms
+  HS_001.setOnEdgeEvent(&on_InletValve_Process);
+  LSHH_001.setOnEdgeEvent(&on_InletValve_Process);
+  HS_001B.setOnEdgeEvent(&on_HS001B_Process);
+
+  //   // 1-wire
   sensors.begin();
-  initOneWire();
 
   setupRTC();
 
@@ -712,36 +561,36 @@ void setup()
   AT_002.setPollingInterval(2000);
   AT_002.retrieveCompensatedTemperature();
 
-// // XIC_001.serialize(debugOutputStream, true);
-// XIC_002.serialize(debugOutputStream, true);
-// XIC_003.serialize(debugOutputStream, true);
-//// XIC_001.setMaxFlowRate(27); // pH pump runs slower than the other two for some
-// reason
-//// XIC_001.setAutoControlParameters(10, 120);
+  // // // XIC_001.serialize(debugOutputStream, true);
+  // // XIC_002.serialize(debugOutputStream, true);
+  // // XIC_003.serialize(debugOutputStream, true);
+  // //// XIC_001.setMaxFlowRate(27); // pH pump runs slower than the other two for some
+  // // reason
+  // //// XIC_001.setAutoControlParameters(10, 120);
 
-// humidity sensor
-#ifdef ENABLE_AMBIENT_T_H
-  AT_101.begin();
-#endif
+  // #ifdef ENABLE_FLOWMETER
+  //   FT_002.setMeterFactor(7.5);
+  //   FT_003.setMeterFactor(7.5);
+  //   ENABLE_FT002_SENSOR_INTERRUPTS;
+  //   ENABLE_FT003_SENSOR_INTERRUPTS;
+  // #ifdef ENABLE_CO2
+  //   ENABLE_CO2_SENSOR_RISING_INTERRUPTS;
+  // #endif
+  // #endif
 
-#ifdef ENABLE_FLOWMETER
-  FT_002.setMeterFactor(7.5);
-  FT_003.setMeterFactor(7.5);
-  ENABLE_FT002_SENSOR_INTERRUPTS;
-  ENABLE_FT003_SENSOR_INTERRUPTS;
-#ifdef ENABLE_CO2
-  ENABLE_CO2_SENSOR_RISING_INTERRUPTS;
-#endif
-#endif
-  if (isEEPROMConfigured() == EEPROM_CONFIGURED)
+  mqttClient.onConnected(&onMQTTConnected);
+  mqttClient.onMessage(onMQTTMessage);
+  // // mqttClient.setBufferSize(512);
+
+  if (isAppConfigured())
   {
 
-    EEPROMLoadConfig();
+    loadConfig();
   }
   else
   {
-    EEPROMWriteDefaultConfig();
-    EEPROMLoadConfig();
+    initAppDefaults();
+    loadConfig();
   }
 
   fanHOA.load();
@@ -760,33 +609,32 @@ void setup()
   PY_001.start(DA_DiscreteOutputTmr::Continuous);
   on_Circulation_Pump_Process(circulationPumpHOA.getCurrentState());
 
-  // PY_002.start(DA_DiscreteOutputTmr::Continuous);
-  HY_001.setOnTimeEvent(&on_watchdogTimerEvent);
-  HY_001.start(DA_DiscreteOutputTmr::Continuous);
+  // // PY_002.start(DA_DiscreteOutputTmr::Continuous);
+  // OY_001.setOnTimeEvent(&on_watchdogTimerEvent);
+  OY_001.start(DA_DiscreteOutputTmr::Continuous);
 
-  mqttClient.onConnected(&onMQTTConnected);
-  mqttClient.onMessage(onMQTTMessage);
-  // mqttClient.setBufferSize(512);
   mqttClient.begin(defaultMQTT);
-
   delay(1000);
 }
 
 void sendCustomMQTTMessage(const char *aTopic,
                            const char *aMessage)
 {
+
   if (mqttClient.getState() == MQTT_CONNECTED)
   {
 
-    DynamicJsonDocument doc(256);
-    doc["phCalHigh"] = EEPROMReadTimeEntry(EEPROM_PH_HIGH_CAL_EPOCH_ADDR);
-    doc["phCalMid"] = EEPROMReadTimeEntry(EEPROM_PH_MID_CAL_EPOCH_ADDR);
-    doc["phCalLow"] = EEPROMReadTimeEntry(EEPROM_PH_LOW_CAL_EPOCH_ADDR);
-    doc["ecCalDry"] = EEPROMReadTimeEntry(EEPROM_EC_DRY_CAL_EPOCH_ADDR);
-    doc["ecCalHigh"] = EEPROMReadTimeEntry(EEPROM_EC_HIGH_CAL_EPOCH_ADDR);
-    doc["ecCalLow"] = EEPROMReadTimeEntry(EEPROM_EC_LOW_CAL_EPOCH_ADDR);
+    JsonDocument doc;
+    doc["phCalHigh"] = appPreferences.getUInt(PH_HIGH_CAL_EPOCH_KEY, 0);
+    doc["phCalMid"] = appPreferences.getUInt(PH_MID_CAL_EPOCH_KEY, 0);
+    doc["phCalLow"] = appPreferences.getUInt(PH_LOW_CAL_EPOCH_KEY, 0);
+    doc["ecCalDry"] = appPreferences.getUInt(EC_DRY_CAL_EPOCH_KEY, 0);
+    doc["ecCalHigh"] = appPreferences.getUInt(EC_HIGH_CAL_EPOCH_KEY, 0);
+    doc["ecCalLow"] = appPreferences.getUInt(EC_LOW_CAL_EPOCH_KEY, 0);
+
     doc["RTCNow"] = now();
     doc["RCTStatus"] = timeStatus();
+
     // String payload;
     char payload[192];
     serializeJson(doc, payload, sizeof(payload));
@@ -809,22 +657,23 @@ void onIdle()
   ecSensor.setValue(AT_002.getSample());
   nutrientTempSensor.setValue(TT_001T);
 #endif
+  LOG_TRACE("ECL", ecSensor.getCurrentValue().toFloat());
+  LOG_TRACE("pH:", phSensor.getCurrentValue().toFloat());
+  LOG_TRACE("nut temp to ha:", nutrientTempSensor.getCurrentValue().toFloat());
 
   circulationPumpStatus.setState(PY_001.isActive());
 
   fanStatus.setState(FY_001.isActive());
   inletValveStatus.setState(VY_001A.isActive());
-  // drainPumpStatus.setState(HS_001.getSample() == HIGH);
+  heatingPadStatus.setState(DY_001.isActive());
 
-  heatingPadStatus.setState(DY_104.isActive());
+  growingChamberLEDStatus.setState(XY_001.isActive());
 
-  growingChamberLEDStatus.setState(DY_103.isActive());
+  seedingAreaLEDStatus.setState(XY_002.isActive());
 
-  seedingAreaLEDStatus.setState(DY_102.isActive());
+  heartBeatStatus.setState(OY_001.isActive());
 
-  heartBeatStatus.setState(HY_001.isActive());
-
-  binLevelHigh.setState(LSHH_002.getSample() == LOW);
+  binLevelHigh.setState(LSHH_001.getSample() == LOW);
 
   circulationPumpOnDuration.setState(HANumeric((uint16_t)(PY_001.getActiveDuration() / 1000), HASensorNumber::PrecisionP0));
   circulationPumpOnDurationPV.setValue((uint16_t)(PY_001.getCurrentActiveDuration() / 1000));
@@ -847,93 +696,53 @@ void onIdle()
   seedingAreaPadOnTime.setState(HANumeric((uint32_t)(heatingPad.onEpoch), HASensorNumber::PrecisionP0));
   seedingAreaPadOffTime.setState(HANumeric((uint32_t)(heatingPad.offEpoch), HASensorNumber::PrecisionP0));
 
-  // LOG_TRACE("seedingAreaPadOnTime", heatingPad.onEpoch);
-  // LOG_TRACE("seedingAreaPadOffTime", heatingPad.offEpoch);
-
-  // LOG_TRACE("fan off dur", FY_001.getInActiveDuration() / 1000);
-  // LOG_TRACE("off dur pv",FY_001.getCurrentInactiveDuration() / 1000);
-  // LOG_TRACE("on dur",FY_001.getActiveDuration() / 1000);
-
-  // LOG_TRACE("on dur pv",FY_001.getCurrentActiveDuration() / 1000);
-
-  // mqttSendDiscreteIO(mqttStatusSendTopic);
-  // mqttSendSetpointPV(mqttStatusSendTopic);
-  // mqttSendHOA(mqttStatusSendTopic);
-
-  // mqttSendDiscreteIO(mqttEUSendTopic);
-  // mqttSendEU(mqttEUSendTopic);
+  rtcTime.setState(HANumeric((uint32_t)RTC.get(), HASensorNumber::PrecisionP0));
 
   sendCustomMQTTMessage(customStateTopic, NULL);
 }
 
 void loop()
 {
-
   mqttClient.loop();
-  Ethernet.maintain();
-
   refreshDiscreteInputs();
   refreshDiscreteOutputs();
 
-  if (currentIOType == i2c_ph)
-  {
-    AT_001.refresh();
-  }
-  else
-  {
-    AT_002.refresh();
-  }
   idlTmr.refresh();
   KI_001.refresh();
-#ifdef ENABLE_FLOWMETER
-  KI_002.refresh();
-#endif
   KI_003.refresh();
-
-  //  // XIC_001.refresh();
 }
 
 /*
    Only open inlet H20 Valve iff no Hi-Hi water level
-   note LSHH is high on high level (fail safe )
+   note LSHH is low on high level
  */
 void on_InletValve_Process(bool state, int aPin)
 {
 
-  if ((HS_002.getSample() == LOW) &&
-      (LSHH_002.getSample() == HIGH))
+  LOG_TRACE("on_InletValve_Process", state, aPin);
+  // LOG_TRACE("HS_001", HS_001.getSample());
+  // LOG_TRACE("LSHH_001", LSHH_001.getSample());
+  if ((HS_001.getSample() == LOW) &&
+      (LSHH_001.getSample() == LOW))
     VY_001A.activate();
   else
     VY_001A.reset();
 }
 
-void on_watchdogTimerEvent(bool state)
+void on_HS001B_Process(bool state, int aPin)
 {
-  wdt_reset();
+
+  LOG_TRACE("on_HS001B_Process", state, aPin);
 }
 
-// void on_DrainPump_Process(bool state, int aPin)
-// {
-// #if defined(PROCESS_TERMINAL_VERBOSE)
-//   *debugOutputStream << "on_DrainPump_Process HS_001" << endl;
-//   HS_001.serialize(debugOutputStream, true);
-// #endif // ifdef PROCESS_TERMINAL_VERBOSE
-
-// if (HS_001.getSample() == LOW)
-// {
-
-//   PY_002.forceActive();
-// }
-// else
-// {
-
-//   PY_002.disable();
-// }
-// }
+void on_watchdogTimerEvent(bool state)
+{
+  // wdt_reset();
+}
 
 void on_Circulation_Pump_Process(int8_t state)
 {
-  // LOG_TRACE("on_Circulation_Pump_Process", state);
+  LOG_TRACE("on_Circulation_Pump_Process", state);
 
   switch (state)
   {
@@ -947,7 +756,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   case HOA_OFF:
-    // LOG_TRACE("CircPmpHOA:Off");
+    LOG_TRACE("CircPmpHOA:Off");
     circulationPumpHOA.setState(HOA_OFF, true);
     PY_001.pauseTimer();
     PY_001.disable();
@@ -955,7 +764,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   case HOA_AUTO:
-    // LOG_TRACE("CircPmpHOA:Auto");
+    LOG_TRACE("CircPmpHOA:Auto");
     circulationPumpHOA.setState(HOA_AUTO, true);
     PY_001.enable();
     PY_001.resumeTimer();
@@ -965,7 +774,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   default:
-    // LOG_TRACE("CircPmpHOA:Unknown");
+    LOG_TRACE("CircPmpHOA:Unknown");
     break;
   }
 }
@@ -973,23 +782,23 @@ void on_Circulation_Pump_Process(int8_t state)
 void on_HeatingPad_Process(int8_t state)
 {
 
-  // LOG_TRACE("on_HeatingPad_Process", state);
+  LOG_TRACE("on_HeatingPad_Process", state);
   switch (state)
   {
   case HOA_HAND:
-    DY_104.disable();
-    DY_104.forceActive(); // force the Flowing on
+    DY_001.disable();
+    DY_001.forceActive(); // force the Flowing on
     heatingPadHOA.setState(HOA_HAND, true);
     break;
 
   case HOA_OFF:
-    DY_104.disable();
+    DY_001.disable();
     heatingPadHOA.setState(HOA_OFF, true);
 
     break;
 
   case HOA_AUTO:
-    DY_104.enable();
+    DY_001.enable();
     heatingPadHOA.setState(HOA_AUTO, true);
     break;
 
@@ -1001,7 +810,7 @@ void on_HeatingPad_Process(int8_t state)
 void on_Fan_Process(int8_t state)
 {
 
-  // LOG_TRACE("on_Fan_Process", state);
+  LOG_TRACE("on_Fan_Process", state);
   switch (state)
   {
   case HOA_HAND:
@@ -1039,24 +848,24 @@ void on_Fan_Process(int8_t state)
 
 void on_GrowingChamberLED_Process(int8_t state)
 {
-  // LOG_TRACE("on_GrowingChamberLED_Process", state);
+  LOG_TRACE("on_GrowingChamberLED_Process", state);
 
   switch (state)
   {
   case HOA_HAND:
     growingChamberLEDHOA.setState(HOA_HAND, true);
-    DY_103.disable();
-    DY_103.forceActive(); // force the Flowing on
+    XY_001.disable();
+    XY_001.forceActive(); // force the Flowing on
     break;
 
   case HOA_OFF:
     growingChamberLEDHOA.setState(HOA_OFF, true);
-    DY_103.disable();
+    XY_001.disable();
     break;
 
   case HOA_AUTO:
     growingChamberLEDHOA.setState(HOA_AUTO, true);
-    DY_103.enable();
+    XY_001.enable();
     break;
 
   default:
@@ -1067,24 +876,24 @@ void on_GrowingChamberLED_Process(int8_t state)
 void on_SeedingAreaLED_Process(int8_t state)
 {
 
-  // LOG_TRACE("on_SeedingAreaLED_Process", state);
+  LOG_TRACE("on_SeedingAreaLED_Process", state);
 
   switch (state)
   {
   case HOA_HAND:
     seedingAreaLEDHOA.setState(HOA_HAND, true);
-    DY_102.disable();
-    DY_102.forceActive(); // force the Flowing on
+    XY_002.disable();
+    XY_002.forceActive(); // force the Flowing on
     break;
 
   case HOA_OFF:
     seedingAreaLEDHOA.setState(HOA_OFF, true);
-    DY_102.disable();
+    XY_002.disable();
     break;
 
   case HOA_AUTO:
     seedingAreaLEDHOA.setState(HOA_AUTO, true);
-    DY_102.enable();
+    XY_002.enable();
     break;
 
   default:
@@ -1110,46 +919,6 @@ void setupRTC()
   }
 }
 
-#if defined(PROCESS_TERMINAL)
-void printOneWireAddress(Stream *debugOutputStream,
-                         DeviceAddress aDeviceAddress,
-                         bool aCR)
-{
-  for (uint8_t i = 0; i < 8; i++)
-  {
-    // zero pad the address if necessary
-    if (aDeviceAddress[i] < 16)
-      *debugOutputStream << '0';
-    debugOutputStream->print(aDeviceAddress[i], HEX);
-  }
-
-  if (aCR)
-    *debugOutputStream << endl;
-}
-
-#endif // ifdef PROCESS_TERMINAL
-
-void initOneWireDevice(DeviceAddress aDevice, uint8_t aIndex)
-{
-  if (!sensors.getAddress(aDevice, aIndex))
-  {
-    // TODO Alarm
-
-#if defined(PROCESS_TERMINAL)
-    *debugOutputStream << "Unable to find address for Device at index " << aIndex << "address:";
-    printOneWireAddress(debugOutputStream, aDevice, true);
-#endif // ifdef PROCESS_TERMINAL
-
-    sensors.setResolution(aDevice, ONE_TEMPERATURE_PRECISION);
-  }
-}
-
-void initOneWire()
-{
-  initOneWireDevice(ambientTemperatureAddress, 0);
-  initOneWireDevice(mixtureTemperatureAddress, 1);
-}
-
 void onAtlasPhSample(IO_TYPE type, float value)
 {
   // AT_001.serialize( debugOutputStream, true);
@@ -1162,40 +931,19 @@ void onAtlasECSample(IO_TYPE type, float value)
   currentIOType = i2c_ph;
 }
 
-#if defined(PROCESS_TERMINAL)
-void timeToBuffer(time_t aTime, char *bufferMem)
-{
-  sprintf(bufferMem, "%02d:%02d:%02d", hour(aTime), minute(aTime), second(aTime));
-}
-
-void dateTimeToBuffer(time_t aTime, char *bufferMem)
-{
-  sprintf(bufferMem,
-          "%02d/%02d/%04d %02d:%02d",
-          month(aTime),
-          day(aTime),
-          year(aTime),
-          hour(aTime),
-          minute(aTime));
-}
-#endif
 void refreshDiscreteInputs()
 {
-  LSHH_002.refresh();
-  HS_002.refresh();
-  // HS_001.refresh();
-  // HS_105AB.refresh();
-  // HS_101AB.refresh();
-  // HS_102AB.refresh();
-  // HS_103AB.refresh();
-  // HS_104AB.refresh();
+  LSHH_001.refresh();
+  HS_001.refresh();
+  HS_001B.refresh();
 }
 
 void refreshDiscreteOutputs()
 {
+  //
+  OY_001.refresh(); // on/off timer
   PY_001.refresh(); // on/off timer
   FY_001.refresh(); // on/off timer
-  HY_001.refresh(); // on/off timer
 }
 
 bool isTimeForLightsOn(time_t currentEpoch, time_t offEpoch, time_t onEpoch)
@@ -1237,27 +985,21 @@ void doLightControl(struct _onOffControlEntry *aEventControlEntry)
 bool altenateProbe = false;
 void doOnTemperatureCompensate()
 {
-  if (altenateProbe)
-  {
-    currentIOType = i2c_ec;
-    AT_002.setCompensatedTemperature(TT_001T);
-  }
-  else
-  {
-    currentIOType = i2c_ph;
-    AT_001.setCompensatedTemperature(TT_001T);
-  }
-  altenateProbe = !altenateProbe;
+  // if (altenateProbe)
+  // {
+  //   currentIOType = i2c_ec;
+  //   AT_002.setCompensatedTemperature(TT_001T);
+  // }
+  // else
+  // {
+  //   currentIOType = i2c_ph;
+  //   AT_001.setCompensatedTemperature(TT_001T);
+  // }
+  // altenateProbe = !altenateProbe;
 }
 
-// update sonar and 1-wire DHT-22 readings
 void do_ONP_SPoll()
 {
-#if defined(NO_PING)
-  float tLevel;
-#endif // if defined(NO_PING)
-
-  // *debugOutputStream << "CO2" << AT_102Raw << endl;
 
   if (growingChamberLEDHOA.getCurrentState() == HOA_AUTO)
     doLightControl(
@@ -1269,38 +1011,32 @@ void do_ONP_SPoll()
 
   if (heatingPadHOA.getCurrentState() == HOA_AUTO)
     doLightControl(&heatingPad);
-#if defined(NO_PING)
-  uint16_t distanceCM = LT_002.ping() / US_ROUNDTRIP_CM -
-                        NUTRIENT_TANK_AIR_GAP;
 
-  // compute distanace from high level mark
-  tLevel = (NUTRIENT_TANK_MIXTURE_MAX - distanceCM) /
-           NUTRIENT_TANK_MIXTURE_MAX; // NUTRIENT_TANK_MIXTURE_MAX;
-  tLevel *= 100.0;
-  LT_002Raw = tLevel;
-  LT_002MedianFilter.add(LT_002Raw);
-#endif // if defined(NO_PING)
   sensors.requestTemperatures();
+  delay(500);
 
-  TT_001T = sensors.getTempC(mixtureTemperatureAddress);
-  LOG_TRACE("Mixture Temp C:", TT_001T);
-#ifdef ENABLE_AMBIENT_T_H
-  AT_101H = AT_101.readHumidity(); // allow 1/4 sec to read
-  AT_101T = AT_101.readTemperature();
+  //   // TT_001T = sensors.getTempC(mixtureTemperatureAddress);
+  float tmp = sensors.getTempCByIndex(0);
 
-  if (isnan(AT_101H) || isnan(AT_101T))
+  if (tmp == DEVICE_DISCONNECTED_C)
   {
-#if defined(PROCESS_TERMINAL)
+    LOG_ERROR("Error: Could not read temperature data");
+    return;
+  }
+  else
 
-// *debugOutputStream << "Error reading from DHT-22 sensor." << endl;
-#endif // ifdef PROCESS_TERMINAL
+    TT_001T = tmp;
+
+  LOG_TRACE("Mixture Temp C:", TT_001T, "millis:", millis());
+
+  if (currentIOType == i2c_ph)
+  {
+    AT_001.refresh();
   }
   else
   {
-    AT_101HI = AT_101.computeHeatIndex(AT_101T, AT_101H, false);
+    AT_002.refresh();
   }
-#endif
-  // ENABLE_CO2_SENSOR_RISING_INTERRUPTS;
 }
 
 void doReadInputs()
@@ -1315,55 +1051,34 @@ void doUpdateOutputs()
 
 void doGrowingChamberLightsOn()
 {
-  DY_103.activate(); // if disabled, it won't activate
-  // DY_103.activate(); // if disabled, it won't activate
+  XY_001.activate(); // if disabled, it won't activate
 }
 
 void doGrowingChamberLightsOff()
 {
-  DY_103.reset();
-
-  // DY_103.reset();
+  XY_001.reset();
 }
 
 void doSeedingAreaLightsOn()
 {
-  DY_102.activate(); // if disabled, it won't activate
-  // DY_103.activate(); // if disabled, it won't activate
+  XY_002.activate(); // if disabled, it won't activate
 }
 
 void doSeedingAreaLightsOff()
 {
-  DY_102.reset();
-
-  // DY_103.reset();
+  XY_002.reset();
 }
 
 void doHeatingPadOn()
 {
-  DY_104.activate(); // if disabled, it won't activate
-  // DY_103.activate(); // if disabled, it won't activate
+  DY_001.activate(); // if disabled, it won't activate
 }
 
 void doHeatingPadOff()
 {
-  DY_104.reset();
-
-  // DY_103.reset();
+  DY_001.reset();
 }
 
-#if defined(PROCESS_TERMINAL)
-void traceAlarmTime(char *label, time_t utcTime)
-{
-  char sprintfBuf[10];
-
-  time_t localAlarmTime = eventTimeToLocal(utcTime);
-
-  sprintf(sprintfBuf, "%02d:%02d", hour(localAlarmTime), minute(localAlarmTime));
-  *debugOutputStream << label << "=" << sprintfBuf << (isAM(localAlarmTime) == true ? "AM" : "PM") << endl;
-}
-
-#endif // ifdef PROCESS_TERMINAL
 // No-op
 time_t alarmTimeToUTC(time_t localAlarmTime)
 {
@@ -1416,8 +1131,8 @@ void setCirculationPumpOnDuration(uint32_t aDuration)
 
   PY_001.setActiveDuration((uint16_t)aDuration);
 
-  EEPROMWriteUint16((uint16_t)aDuration,
-                    EEPROM_CIRCULATION_PUMP_ON_DURATION_ADDR);
+  appPreferences.putUShort(CIRCULATION_PUMP_ON_DURATION_KEY,
+                           (uint16_t)aDuration);
 }
 
 void setCirculationPumpOffDuration(uint32_t aDuration)
@@ -1426,8 +1141,8 @@ void setCirculationPumpOffDuration(uint32_t aDuration)
 
   PY_001.setInactiveDuration((uint16_t)aDuration);
 
-  EEPROMWriteUint16((uint16_t)aDuration,
-                    EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR);
+  appPreferences.putUShort(CIRCULATION_PUMP_OFF_DURATION_KEY,
+                           (uint16_t)aDuration);
 }
 
 void setFanOnDuration(uint32_t aDuration)
@@ -1435,9 +1150,8 @@ void setFanOnDuration(uint32_t aDuration)
   LOG_TRACE("setFanOnDuration:", aDuration);
 
   FY_001.setActiveDuration((uint16_t)aDuration);
-
-  EEPROMWriteUint16((uint16_t)aDuration,
-                    EEPROM_FAN_ON_DURATION_ADDR);
+  appPreferences.putUShort(FAN_ON_DURATION_KEY,
+                           (uint16_t)aDuration);
 }
 
 void setFanOffDuration(uint32_t aDuration)
@@ -1445,8 +1159,8 @@ void setFanOffDuration(uint32_t aDuration)
   LOG_TRACE("setFanOffDuration:", aDuration);
 
   FY_001.setInactiveDuration((uint16_t)aDuration);
-  EEPROMWriteUint16((uint16_t)aDuration,
-                    EEPROM_FAN_OFF_DURATION_ADDR);
+  appPreferences.putUShort(FAN_OFF_DURATION_KEY,
+                           (uint16_t)aDuration);
 }
 
 void setHeatingPadOnTime(uint32_t anEpoch)
@@ -1454,8 +1168,8 @@ void setHeatingPadOnTime(uint32_t anEpoch)
   LOG_TRACE("setHeatingPadOnTime:", anEpoch);
   heatingPad.onEpoch = alarmTimeToUTC(anEpoch);
 
-  EEPROMWriteTimeEntry(anEpoch,
-                       EEPROM_HEATING_PAD_ON_TIME_ADDR);
+  appPreferences.putUInt(HEATING_PAD_ON_TIME_KEY,
+                         (uint32_t)heatingPad.onEpoch);
 }
 
 void setHeatingPadOffTime(uint32_t anEpoch)
@@ -1463,44 +1177,47 @@ void setHeatingPadOffTime(uint32_t anEpoch)
   LOG_TRACE("setHeatingPadOffTime:", anEpoch);
   heatingPad.offEpoch = alarmTimeToUTC(anEpoch);
 
-  EEPROMWriteTimeEntry(anEpoch,
-                       EEPROM_HEATING_PAD_OFF_TIME_ADDR);
+  appPreferences.putUInt(HEATING_PAD_OFF_TIME_KEY,
+                         (uint32_t)heatingPad.offEpoch);
 }
 
 void setGrowingChamberLightsOnTime(uint32_t anEpoch)
 {
-  // LOG_TRACE("setGrowingChamberLightsOnTime:", anEpoch);
+  LOG_TRACE("setGrowingChamberLightsOnTime:", anEpoch);
 
   growingChamberLights.onEpoch = alarmTimeToUTC(anEpoch);
-  EEPROMWriteTimeEntry(growingChamberLights.onEpoch,
-                       EEPROM_GROWING_CHAMBER_ON_TIME_ADDR);
+
+  appPreferences.putUInt(GROWING_CHAMBER_ON_TIME_KEY,
+                         (uint32_t)growingChamberLights.onEpoch);
 }
 
 void setGrowingChamberLightsOffTime(uint32_t anEpoch)
 {
-  // LOG_TRACE("setGrowingChamberLightsOffTime:", anEpoch);
+  LOG_TRACE("setGrowingChamberLightsOffTime:", anEpoch);
 
   growingChamberLights.offEpoch = alarmTimeToUTC(anEpoch);
-  EEPROMWriteTimeEntry(growingChamberLights.offEpoch,
-                       EEPROM_GROWING_CHAMBER_OFF_TIME_ADDR);
+
+  appPreferences.putUInt(GROWING_CHAMBER_OFF_TIME_KEY,
+                         (uint32_t)growingChamberLights.offEpoch);
 }
 
 void setSeedingAreaLightsOnTime(uint32_t anEpoch)
 {
-  // LOG_TRACE("setSeedingAreaLightsOnTime:", anEpoch);
+  LOG_TRACE("setSeedingAreaLightsOnTime:", anEpoch);
 
   seedingAreaLights.onEpoch = alarmTimeToUTC(anEpoch);
-  EEPROMWriteTimeEntry(seedingAreaLights.onEpoch,
-                       EEPROM_SEEDING_AREA_ON_TIME_ADDR);
+
+  appPreferences.putUInt(SEEDING_AREA_ON_TIME_KEY,
+                         (uint32_t)seedingAreaLights.onEpoch);
 }
 
 void setSeedingAreaLightsOffTime(uint32_t anEpoch)
 {
-  // LOG_TRACE("setSeedingAreaLightsOffTime:", anEpoch);
+  LOG_TRACE("setSeedingAreaLightsOffTime:", anEpoch);
 
   seedingAreaLights.offEpoch = alarmTimeToUTC(anEpoch);
-  EEPROMWriteTimeEntry(seedingAreaLights.offEpoch,
-                       EEPROM_SEEDING_AREA_OFF_TIME_ADDR);
+  appPreferences.putUInt(SEEDING_AREA_OFF_TIME_KEY,
+                         (uint32_t)seedingAreaLights.offEpoch);
 }
 
 void setBoardTime(HANumeric number, HANumber *sender)
@@ -1512,13 +1229,13 @@ void setBoardTime(HANumeric number, HANumber *sender)
   setTime(anEpoch); // Sync Arduino clock to the time received on the Serial2
 }
 
-void updateCalibration(int status, uint16_t eepromAddr)
+void updateCalibration(int status, const char *key)
 {
   time_t timestamp = 0;
   if (status)
   {
     timestamp = now();
-    EEPROMWriteTimeEntry(timestamp, eepromAddr);
+    appPreferences.putUInt(key, (uint32_t)timestamp);
   }
 }
 
@@ -1528,22 +1245,23 @@ void doPHCalibration(int8_t mode)
   switch (mode)
   {
   case CALIBRATE_HIGH:
-    updateCalibration(AT_001.calibrateHigh(), EEPROM_PH_HIGH_CAL_EPOCH_ADDR);
-    // phCalSel.setState(0, true);
+    updateCalibration(AT_001.calibrateHigh(), PH_HIGH_CAL_EPOCH_KEY);
+    phCalSel.setState(0, true);
     break;
   case CALIBRATE_MID:
-    updateCalibration(AT_001.calibrateMid(), EEPROM_PH_MID_CAL_EPOCH_ADDR);
-    // phCalSel.setState(1, true);
+    updateCalibration(AT_001.calibrateMid(), PH_MID_CAL_EPOCH_KEY);
+    phCalSel.setState(1, true);
     break;
   case CALIBRATE_LOW:
-    updateCalibration(AT_001.calibrateLow(), EEPROM_PH_LOW_CAL_EPOCH_ADDR);
-    // phCalSel.setState(2, true);
+    updateCalibration(AT_001.calibrateLow(), PH_LOW_CAL_EPOCH_KEY);
+    phCalSel.setState(2, true);
     break;
   case CALIBRATE_CLEAR:
     AT_001.calibrateClear();
-    EEPROMWriteTimeEntry(0, EEPROM_PH_HIGH_CAL_EPOCH_ADDR);
-    EEPROMWriteTimeEntry(0, EEPROM_PH_MID_CAL_EPOCH_ADDR);
-    EEPROMWriteTimeEntry(0, EEPROM_PH_LOW_CAL_EPOCH_ADDR);
+    appPreferences.putUInt(PH_HIGH_CAL_EPOCH_KEY, 0);
+    appPreferences.putUInt(PH_MID_CAL_EPOCH_KEY, 0);
+    appPreferences.putUInt(PH_LOW_CAL_EPOCH_KEY, 0);
+
     // phCalSel.setState(3, true);
 
     break;
@@ -1563,25 +1281,25 @@ void doECCalibration(int8_t mode)
   switch (mode)
   {
   case CALIBRATE_HIGH:
-    updateCalibration(AT_002.calibrateHigh(), EEPROM_EC_HIGH_CAL_EPOCH_ADDR);
-    // ecCalSel.setState(0, true);
+    updateCalibration(AT_002.calibrateHigh(), EC_HIGH_CAL_EPOCH_KEY);
+    ecCalSel.setState(0, true);
     break;
 
   case CALIBRATE_LOW:
-    updateCalibration(AT_002.calibrateLow(), EEPROM_EC_LOW_CAL_EPOCH_ADDR);
-    // ecCalSel.setState(1, true);
+    updateCalibration(AT_002.calibrateLow(), EC_LOW_CAL_EPOCH_KEY);
+    ecCalSel.setState(1, true);
     break;
   case CALIBRATE_CLEAR:
     AT_002.calibrateClear();
-    EEPROMWriteTimeEntry(0, EEPROM_EC_DRY_CAL_EPOCH_ADDR);
-    EEPROMWriteTimeEntry(0, EEPROM_EC_HIGH_CAL_EPOCH_ADDR);
-    EEPROMWriteTimeEntry(0, EEPROM_EC_LOW_CAL_EPOCH_ADDR);
+    appPreferences.putUInt(EC_HIGH_CAL_EPOCH_KEY, 0);
+    appPreferences.putUInt(EC_DRY_CAL_EPOCH_KEY, 0);
+    appPreferences.putUInt(EC_LOW_CAL_EPOCH_KEY, 0);
     // ecCalSel.setState(3, true);
     break;
   case CALIBRATE_DRY:
 
-    updateCalibration(AT_002.calibrateDry(), EEPROM_EC_DRY_CAL_EPOCH_ADDR);
-    // ecCalSel.setState(2, true);
+    updateCalibration(AT_002.calibrateDry(), EC_DRY_CAL_EPOCH_KEY);
+    ecCalSel.setState(2, true);
     break;
   case CALIBRATE_STATUS:
 
@@ -1613,185 +1331,115 @@ void doECCalibration(int8_t mode)
 /*
 ** EEPROM functions
 */
-void EEPROMWriteDefaultConfig()
+void initAppDefaults()
 {
-  uint8_t configFlag = EEPROM_CONFIGURED;
-
-  eeprom_write_block((const void *)&configFlag,
-                     (void *)EEPROM_CONFIG_FLAG_ADDR,
-                     sizeof(configFlag));
 
   time_t epoch = alarmTimeToUTC(DEFAULT_LIGHTS_ON_ALARM_TIME);
-  EEPROMWriteTimeEntry(epoch, EEPROM_GROWING_CHAMBER_ON_TIME_ADDR);
-  EEPROMWriteTimeEntry(epoch, EEPROM_SEEDING_AREA_ON_TIME_ADDR);
+  appPreferences.putUInt(GROWING_CHAMBER_ON_TIME_KEY, (uint32_t)epoch);
+  appPreferences.putUInt(SEEDING_AREA_ON_TIME_KEY, (uint32_t)epoch);
 
   epoch = alarmTimeToUTC(DEFAULT_LIGHTS_OFF_ALARM_TIME);
-  EEPROMWriteTimeEntry(epoch, EEPROM_GROWING_CHAMBER_OFF_TIME_ADDR);
-  EEPROMWriteTimeEntry(epoch, EEPROM_SEEDING_AREA_OFF_TIME_ADDR);
+  appPreferences.putUInt(GROWING_CHAMBER_OFF_TIME_KEY, (uint32_t)epoch);
+  appPreferences.putUInt(SEEDING_AREA_OFF_TIME_KEY, (uint32_t)epoch);
 
   epoch = alarmTimeToUTC(DEFAULT_HEATING_PAD_ON_TIME);
-  EEPROMWriteTimeEntry(epoch, EEPROM_HEATING_PAD_ON_TIME_ADDR);
+  appPreferences.putUInt(HEATING_PAD_ON_TIME_KEY, (uint32_t)epoch);
 
   epoch = alarmTimeToUTC(DEFAULT_HEATING_PAD_OFF_TIME);
-  EEPROMWriteTimeEntry(epoch, EEPROM_HEATING_PAD_OFF_TIME_ADDR);
+  appPreferences.putUInt(HEATING_PAD_OFF_TIME_KEY, (uint32_t)epoch);
 
-  EEPROMWriteUint16(DEFAULT_FAN_ON_DURATION,
-                    EEPROM_FAN_ON_DURATION_ADDR);
-  EEPROMWriteUint16(DEFAULT_FAN_OFF_DURATION,
-                    EEPROM_FAN_OFF_DURATION_ADDR);
+  appPreferences.putUShort(CIRCULATION_PUMP_ON_DURATION_KEY,
+                           DEFAULT_CIRCULATION_PUMP_ON_DURATION);
+  appPreferences.putUShort(CIRCULATION_PUMP_OFF_DURATION_KEY,
+                           DEFAULT_CIRCULATION_PUMP_OFF_DURATION);
 
-  EEPROMWriteUint16(DEFAULT_CIRCULATION_PUMP_ON_DURATION,
-                    EEPROM_CIRCULATION_PUMP_ON_DURATION_ADDR);
-  EEPROMWriteUint16(DEFAULT_CIRCULATION_PUMP_OFF_DURATION,
-                    EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR);
+  appPreferences.putUShort(FAN_ON_DURATION_KEY,
+                           DEFAULT_FAN_ON_DURATION);
+  appPreferences.putUShort(FAN_OFF_DURATION_KEY,
+                           DEFAULT_FAN_OFF_DURATION);
 
-  EEPROMWriteUint16(DEFAULT_CIRCULATION_PUMP_OFF_DURATION,
-                    EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR);
+  appPreferences.putUInt(PH_HIGH_CAL_EPOCH_KEY, 0);
+  appPreferences.putUInt(PH_MID_CAL_EPOCH_KEY, 0);
+  appPreferences.putUInt(PH_LOW_CAL_EPOCH_KEY, 0);
 
-  EEPROMWriteUint16(DEFAULT_PH_AUTO_VOLUME, EEPROM_PH_AUTO_VOL_ADDR);
-  EEPROMWriteUint16(DEFAULT_PH_AUTO_INTERVAL, EEPROM_PH_AUTO_INTERVAL_ADDR);
-  EEPROMWriteUint16(DEFAULT_PH_MANUAL_VOLUME, EEPROM_PH_MANUAL_VOL_ADDR);
-  EEPROMWriteUint16(DEFAULT_N1N2_AUTO_VOLUME, EEPROM_N1N2_AUTO_VOL_ADDR);
-  EEPROMWriteUint16(DEFAULT_N1N2_AUTO_INTERVAL, EEPROM_N1N2_AUTO_INTERVAL_ADDR);
-  EEPROMWriteUint16(DEFAULT_N1N2_MANUAL_VOLUME, EEPROM_N1N2_MANUAL_VOL_ADDR);
-  EEPROMWriteUint16(DEFAULT_EC_SETPOINT, EEPROM_EC_SETPOINT_ADDR);
-  EEPROMWriteUint16(DEFAULT_PH_SETPOINT, EEPROM_PH_SETPOINT_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_PH_DOWN_HOA_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_N1N2_MODE_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_HS_105HOA_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_HS_101HOA_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_HS_102HOA_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_HS_103HOA_ADDR);
-  EEPROMWriteUint16(DEFAULT_XIC_MODE, EEPROM_HS_104HOA_ADDR);
+  appPreferences.putUInt(EC_DRY_CAL_EPOCH_KEY, 0);
+  appPreferences.putUInt(EC_HIGH_CAL_EPOCH_KEY, 0);
+  appPreferences.putUInt(EC_LOW_CAL_EPOCH_KEY, 0);
 
-  EEPROMWriteTimeEntry(0, EEPROM_PH_HIGH_CAL_EPOCH_ADDR);
-  EEPROMWriteTimeEntry(0, EEPROM_PH_MID_CAL_EPOCH_ADDR);
-  EEPROMWriteTimeEntry(0, EEPROM_PH_LOW_CAL_EPOCH_ADDR);
+  appPreferences.putBool(appConfigured, true);
 
-  EEPROMWriteTimeEntry(0, EEPROM_EC_DRY_CAL_EPOCH_ADDR);
-  EEPROMWriteTimeEntry(0, EEPROM_EC_HIGH_CAL_EPOCH_ADDR);
-  EEPROMWriteTimeEntry(0, EEPROM_EC_LOW_CAL_EPOCH_ADDR);
+  // appPreferences.putUShort(nutrientPumpHOAState, HOA_OFF);
+  // appPreferences.putUShort(seedingAreaHeatingPadHOAState, HOA_OFF);
+  // appPreferences.putUShort(growRoomLEDHOAState, HOA_OFF);
+  // appPreferences.putUShort(seedingAreaLEDHOAState, HOA_OFF);
+  // appPreferences.putUShort(growRoomfanHOAState, HOA_OFF);
+
+  circulationPumpHOA.persist(HOA_OFF);
+  circulationPumpHOA.load();
+  on_Circulation_Pump_Process(HOA_OFF);
+
+  seedingAreaLEDHOA.persist(HOA_OFF);
+  seedingAreaLEDHOA.load();
+  on_HeatingPad_Process(HOA_OFF);
+
+  growingChamberLEDHOA.persist(HOA_OFF);
+  growingChamberLEDHOA.load();
+  on_GrowingChamberLED_Process(HOA_OFF);
+
+  heatingPadHOA.persist(HOA_OFF);
+  heatingPadHOA.load();
+  on_HeatingPad_Process(HOA_OFF);
+
+  fanHOA.persist(HOA_OFF);
+  fanHOA.load();
+  on_Fan_Process(HOA_OFF);
+
+  // appPreferences.end();
 }
 
-void EEPROMWriteUint16(uint16_t duration, uint16_t atAddress)
+bool isAppConfigured()
 {
-  eeprom_write_block((const void *)&duration, (void *)atAddress,
-                     sizeof(duration));
+
+  appPreferences.getBool(appConfigured, false);
+
+  return appPreferences.getBool(appConfigured, false);
 }
 
-uint16_t EEPROMReadUint16(uint16_t atAddress)
+void loadConfig()
 {
-  uint16_t duration = 0;
-
-  eeprom_read_block((void *)&duration, (void *)atAddress, sizeof(duration));
-  return duration;
-}
-
-void EEPROMWriteUint32(uint32_t value, uint16_t atAddress)
-{
-  eeprom_write_block((const void *)&value, (void *)atAddress,
-                     sizeof(value));
-}
-
-uint32_t EEPROMReadUint32(uint16_t atAddress)
-{
-  uint32_t value = 0;
-
-  eeprom_read_block((void *)&value, (void *)atAddress, sizeof(value));
-  return value;
-}
-
-void EEPROMWriteTimeEntry(time_t epoch, uint16_t atAddress)
-{
-  eeprom_write_block((const void *)&epoch, (void *)atAddress, sizeof(epoch));
-}
-
-time_t EEPROMReadTimeEntry(uint16_t atAddress)
-{
-  time_t epoch = 0;
-
-  eeprom_read_block((void *)&epoch, (void *)atAddress, sizeof(epoch));
-  return epoch;
-}
-
-uint16_t isEEPROMConfigured()
-{
-  uint8_t configFlag;
-
-  eeprom_read_block((void *)&configFlag, (void *)EEPROM_CONFIG_FLAG_ADDR,
-                    sizeof(configFlag));
-  return configFlag;
-}
-
-void EEPROMLoadConfig()
-{
-  LOG_TRACE("EEPROMLoadConfig");
-  growingChamberLights.offEpoch = EEPROMReadTimeEntry(
-      EEPROM_GROWING_CHAMBER_OFF_TIME_ADDR);
+  LOG_TRACE("loadConfig");
+  growingChamberLights.offEpoch = (time_t)appPreferences.getUInt(GROWING_CHAMBER_OFF_TIME_KEY, DEFAULT_LIGHTS_OFF_ALARM_TIME);
   growingChamberLights.onEventOff = doGrowingChamberLightsOff;
-
-  growingChamberLights.onEpoch = EEPROMReadTimeEntry(
-      EEPROM_GROWING_CHAMBER_ON_TIME_ADDR);
+  growingChamberLights.onEpoch = (time_t)appPreferences.getUInt(GROWING_CHAMBER_ON_TIME_KEY, DEFAULT_LIGHTS_ON_ALARM_TIME);
   growingChamberLights.onEventOn = doGrowingChamberLightsOn;
 
-  seedingAreaLights.offEpoch = EEPROMReadTimeEntry(
-      EEPROM_SEEDING_AREA_OFF_TIME_ADDR);
+  seedingAreaLights.offEpoch = (time_t)appPreferences.getUInt(SEEDING_AREA_OFF_TIME_KEY, DEFAULT_LIGHTS_OFF_ALARM_TIME);
   seedingAreaLights.onEventOff = doSeedingAreaLightsOff;
 
-  seedingAreaLights.onEpoch = EEPROMReadTimeEntry(
-      EEPROM_SEEDING_AREA_ON_TIME_ADDR);
+  seedingAreaLights.onEpoch = (time_t)appPreferences.getUInt(SEEDING_AREA_ON_TIME_KEY, DEFAULT_LIGHTS_ON_ALARM_TIME);
   seedingAreaLights.onEventOn = doSeedingAreaLightsOn;
 
-  heatingPad.offEpoch = EEPROMReadTimeEntry(
-      EEPROM_HEATING_PAD_OFF_TIME_ADDR);
+  heatingPad.offEpoch = (time_t)appPreferences.getUInt(HEATING_PAD_OFF_TIME_KEY, DEFAULT_HEATING_PAD_OFF_TIME);
   heatingPad.onEventOff = doHeatingPadOff;
 
-  heatingPad.onEpoch = EEPROMReadTimeEntry(
-      EEPROM_HEATING_PAD_ON_TIME_ADDR);
+  heatingPad.onEpoch = (time_t)appPreferences.getUInt(HEATING_PAD_ON_TIME_KEY, DEFAULT_HEATING_PAD_ON_TIME);
   heatingPad.onEventOn = doHeatingPadOn;
 
-  PY_001.setActiveDuration(EEPROMReadUint16(
-      EEPROM_CIRCULATION_PUMP_ON_DURATION_ADDR));
-  PY_001.setInactiveDuration(EEPROMReadUint16(
-      EEPROM_CIRCULATION_PUMP_OFF_DURATION_ADDR));
+  PY_001.setActiveDuration(appPreferences.getUShort(CIRCULATION_PUMP_ON_DURATION_KEY,
+                                                    DEFAULT_CIRCULATION_PUMP_ON_DURATION));
+  PY_001.setInactiveDuration(appPreferences.getUShort(CIRCULATION_PUMP_OFF_DURATION_KEY,
+                                                      DEFAULT_CIRCULATION_PUMP_OFF_DURATION));
 
-  // PY_002.setActiveDuration(EEPROMReadUint16(
-  //     EEPROM_DRAIN_PUMP_ON_DURATION_ADDR));
-  // PY_002.setInactiveDuration(EEPROMReadUint16(
-  //     EEPROM_DRAIN_PUMP_OFF_DURATION_ADDR));
-
-  FY_001.setActiveDuration(EEPROMReadUint16(EEPROM_FAN_ON_DURATION_ADDR));
-  FY_001.setInactiveDuration(EEPROMReadUint16(EEPROM_FAN_OFF_DURATION_ADDR));
-
-  // XIC_001.setSP(((float)EEPROMReadUint16(EEPROM_PH_SETPOINT_ADDR)) / 10.0);
-  // XIC_001.setAutoVolume(EEPROMReadUint16(EEPROM_PH_AUTO_VOL_ADDR));
-  // XIC_001.setAutoInterval(EEPROMReadUint16(EEPROM_PH_AUTO_INTERVAL_ADDR));
-  // XIC_001.setManualVolume(EEPROMReadUint16(EEPROM_PH_MANUAL_VOL_ADDR));
-  // XIC_001.setControlMode(EEPROMReadUint16(EEPROM_PH_DOWN_HOA_ADDR));
-
-  //  XIC_002.setAutoVolume(EEPROMReadUint16(EEPROM_N1N2_AUTO_VOL_ADDR));
-  //  XIC_002.setAutoInterval(EEPROMReadUint16(EEPROM_N1N2_AUTO_INTERVAL_ADDR));
-  //  XIC_002.setManualVolume(EEPROMReadUint16(EEPROM_N1N2_MANUAL_VOL_ADDR));
-  //  XIC_002.setControlMode(EEPROMReadUint16(EEPROM_N1N2_MODE_ADDR));
-  //  XIC_002.setSP(EEPROMReadUint16(EEPROM_EC_SETPOINT_ADDR));
-
-  //  XIC_003.setAutoVolume(EEPROMReadUint16(EEPROM_N1N2_AUTO_VOL_ADDR));
-  //  XIC_003.setAutoInterval(EEPROMReadUint16(EEPROM_N1N2_AUTO_INTERVAL_ADDR));
-  //  XIC_003.setManualVolume(EEPROMReadUint16(EEPROM_N1N2_MANUAL_VOL_ADDR));
-  //  XIC_003.setControlMode(EEPROMReadUint16(EEPROM_N1N2_MODE_ADDR));
-  //  XIC_003.setSP(EEPROMReadUint16(EEPROM_EC_SETPOINT_ADDR));
-
-  // HS_105AB.setRemoteState(EEPROMReadUint16(EEPROM_HS_105HOA_ADDR));
-
-  // HS_101AB.setRemoteState(EEPROMReadUint16(EEPROM_HS_101HOA_ADDR));
-  // HS_102AB.setRemoteState(EEPROMReadUint16(EEPROM_HS_102HOA_ADDR));
-  // HS_103AB.setRemoteState(EEPROMReadUint16(EEPROM_HS_103HOA_ADDR));
-  // HS_104AB.setRemoteState(EEPROMReadUint16(EEPROM_HS_104HOA_ADDR));
+  FY_001.setActiveDuration(appPreferences.getUShort(FAN_ON_DURATION_KEY,
+                                                    DEFAULT_FAN_ON_DURATION));
+  FY_001.setInactiveDuration(appPreferences.getUShort(FAN_OFF_DURATION_KEY,
+                                                      DEFAULT_FAN_OFF_DURATION));
 }
 
 void onHOACommand(int8_t index, HASelect *sender)
 {
   LOG_TRACE("onHOACommand: sender:", sender->getName());
+  LOG_TRACE("onHOACommand: index:", index);
   if (sender == &circulationPumpHOA)
   {
     on_Circulation_Pump_Process(index);
@@ -1894,9 +1542,9 @@ void onSeedingAreaLEDTimeCommand(HANumeric number, HANumber *sender)
   }
 }
 
-void seedingAreaPadTimeCommand(HANumeric number, HANumber *sender)
+void onSeedingAreaPadTimeCommand(HANumeric number, HANumber *sender)
 {
-  LOG_TRACE("seedingAreaHeatingPadOffTimeCommand():", number.toUInt32());
+  LOG_TRACE("onSeedingAreaPadTimeCommand():", number.toUInt32());
 
   if (sender == &seedingAreaPadOnTime)
   {
@@ -1908,5 +1556,16 @@ void seedingAreaPadTimeCommand(HANumeric number, HANumber *sender)
   {
     setHeatingPadOffTime(number.toUInt32());
     seedingAreaPadOffTime.setState(number);
+  }
+}
+
+void onButtonCommand(HAButton *sender)
+{
+  LOG_TRACE("onButtonCommand: sender:", sender->getName());
+  if (sender == &deviceResetDefaults)
+  {
+    LOG_TRACE("onButtonCommand: Reset to defaults");
+    initAppDefaults();
+    loadConfig();
   }
 }
