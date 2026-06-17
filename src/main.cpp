@@ -60,12 +60,16 @@ Stream *debugOutputStream = NULL;
 HADevice device(defaultMAC, sizeof(defaultMAC));
 // HADevice device(deviceID);
 WiFiClient wifiClient;
-HAMqtt mqttClient(wifiClient, device, 34);
+
+// NetworkClient wifiClient;
+HAMqtt mqttClient(wifiClient, device, 40);
 
 HAButton deviceResetDefaults(RESET_TO_DEFAULTS_KEY);
 
 HASensorNumber phSensor("ph", HASensorNumber::PrecisionP1);
 HASensorNumber ecSensor("ec", HASensorNumber::PrecisionP1);
+
+
 HASensorNumber nutrientTempSensor("nutrientTemp", HASensorNumber::PrecisionP1);
 
 HABinarySensor fanStatus("fanStatus");
@@ -77,8 +81,6 @@ HABinarySensor seedingAreaLEDStatus("seedingAreaLEDStatus");
 HABinarySensor heartBeatStatus("heartBeatStatus");
 HABinarySensor inletValveStatus("inletValveStatus");
 HABinarySensor binLevelHigh("binLevelHigh");
-
-// DA_HASelect circulationPumpHOA("circulationPumpHOA");
 
 DA_HASelect circulationPumpHOA(nutrientPumpHOAState, &appPreferences);
 DA_HASelect seedingAreaLEDHOA(seedingAreaLEDHOAState, &appPreferences);
@@ -146,6 +148,8 @@ void onSeedingAreaPadTimeCommand(const HANumeric value,
 void setBoardTime(const HANumeric number, HANumber *sender);
 
 void onButtonCommand(HAButton *sender);
+
+bool isRTCConnected();
 // refresh intervals
 const uint32_t POLL_CYCLE_MS = 2 * 1000;                       // every 2 s
 const uint32_t TEMPERATURE_COMPENSATE_CYCLE = 60 * 60 * 1000L; // every hour
@@ -350,6 +354,9 @@ void setup()
   debugOutputStream = &Serial;
 #endif
 
+  // Must call before any I2C (RTC, Atlas probes) — GPIO 9/10, not ESP32 defaults 21/22
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   while (WiFi.status() != WL_CONNECTED)
@@ -376,9 +383,12 @@ void setup()
   phSensor.setName("pH");
   phSensor.setUnitOfMeasurement("_");
 
-  ecSensor.setIcon("mdi:induction");
+
+  ecSensor.setIcon("mdi:inductor");
   ecSensor.setName("EC");
   ecSensor.setUnitOfMeasurement("uS/cm");
+
+  
 
   nutrientTempSensor.setIcon("mdi:temperature-celsius");
   nutrientTempSensor.setName("Nutrient Temp");
@@ -529,6 +539,8 @@ void setup()
   seedingAreaLEDOffTime.setMax(2147483647); // 2038
   seedingAreaLEDOffTime.setMin(0);          // seconds
 
+
+
   rtcTime.setName("RTC Time");
   rtcTime.setIcon("mdi:clock-outline");
   rtcTime.setUnitOfMeasurement("s");
@@ -538,20 +550,20 @@ void setup()
 
   randomSeed(esp_random());
 
-  //   randomSeed(analogRead(0));
+  // //   randomSeed(analogRead(0));
 
   HS_001.setPollingInterval(500);   // ms
   HS_001B.setPollingInterval(500);  // ms
   LSHH_001.setDebounceTime(1000);   // float switch bouncing around
   LSHH_001.setPollingInterval(500); // ms
-  HS_001.setOnEdgeEvent(&on_InletValve_Process);
-  LSHH_001.setOnEdgeEvent(&on_InletValve_Process);
-  HS_001B.setOnEdgeEvent(&on_HS001B_Process);
+  // HS_001.setOnEdgeEvent(&on_InletValve_Process);
+  // LSHH_001.setOnEdgeEvent(&on_InletValve_Process);
+  // HS_001B.setOnEdgeEvent(&on_HS001B_Process);
 
-  //   // 1-wire
+    // 1-wire
   sensors.begin();
-
-  setupRTC();
+  if (isRTCConnected())
+    setupRTC();
 
   AT_001.setOnPollCallBack(onAtlasPhSample);
   AT_001.setPollingInterval(3000);
@@ -561,26 +573,10 @@ void setup()
   AT_002.setPollingInterval(2000);
   AT_002.retrieveCompensatedTemperature();
 
-  // // // XIC_001.serialize(debugOutputStream, true);
-  // // XIC_002.serialize(debugOutputStream, true);
-  // // XIC_003.serialize(debugOutputStream, true);
-  // //// XIC_001.setMaxFlowRate(27); // pH pump runs slower than the other two for some
-  // // reason
-  // //// XIC_001.setAutoControlParameters(10, 120);
-
-  // #ifdef ENABLE_FLOWMETER
-  //   FT_002.setMeterFactor(7.5);
-  //   FT_003.setMeterFactor(7.5);
-  //   ENABLE_FT002_SENSOR_INTERRUPTS;
-  //   ENABLE_FT003_SENSOR_INTERRUPTS;
-  // #ifdef ENABLE_CO2
-  //   ENABLE_CO2_SENSOR_RISING_INTERRUPTS;
-  // #endif
-  // #endif
-
   mqttClient.onConnected(&onMQTTConnected);
   mqttClient.onMessage(onMQTTMessage);
-  // // mqttClient.setBufferSize(512);
+  
+  mqttClient.setBufferSize(2048);
 
   if (isAppConfigured())
   {
@@ -609,8 +605,7 @@ void setup()
   PY_001.start(DA_DiscreteOutputTmr::Continuous);
   on_Circulation_Pump_Process(circulationPumpHOA.getCurrentState());
 
-  // // PY_002.start(DA_DiscreteOutputTmr::Continuous);
-  // OY_001.setOnTimeEvent(&on_watchdogTimerEvent);
+
   OY_001.start(DA_DiscreteOutputTmr::Continuous);
 
   mqttClient.begin(defaultMQTT);
@@ -639,7 +634,6 @@ void sendCustomMQTTMessage(const char *aTopic,
     char payload[192];
     serializeJson(doc, payload, sizeof(payload));
 
-    serializeJson(doc, payload);
     // LOG_TRACE("custom mqtt message", payload);
     mqttClient.publish(aTopic, payload, true);
   }
@@ -653,8 +647,15 @@ void onIdle()
   nutrientTempSensor.setValue(random(200) / 10.0f);
   phSensor.setValue(random(100) / 10.0f);
 #else
-  phSensor.setValue(AT_001.getSample());
-  ecSensor.setValue(AT_002.getSample());
+  if (AT_001.isConnected())
+    phSensor.setValue(AT_001.getSample());
+  else
+    LOG_ERROR("Atlas pH not found, skipping");
+  if (AT_002.isConnected())
+    ecSensor.setValue(AT_002.getSample());
+  else
+    LOG_ERROR("Atlas EC not found, skipping");
+
   nutrientTempSensor.setValue(TT_001T);
 #endif
   LOG_TRACE("ECL", ecSensor.getCurrentValue().toFloat());
@@ -696,13 +697,15 @@ void onIdle()
   seedingAreaPadOnTime.setState(HANumeric((uint32_t)(heatingPad.onEpoch), HASensorNumber::PrecisionP0));
   seedingAreaPadOffTime.setState(HANumeric((uint32_t)(heatingPad.offEpoch), HASensorNumber::PrecisionP0));
 
-  rtcTime.setState(HANumeric((uint32_t)RTC.get(), HASensorNumber::PrecisionP0));
+  if(isRTCConnected())
+    rtcTime.setState(HANumeric((uint32_t)RTC.get(), HASensorNumber::PrecisionP0));
 
   sendCustomMQTTMessage(customStateTopic, NULL);
 }
 
 void loop()
 {
+
   mqttClient.loop();
   refreshDiscreteInputs();
   refreshDiscreteOutputs();
@@ -710,6 +713,7 @@ void loop()
   idlTmr.refresh();
   KI_001.refresh();
   KI_003.refresh();
+  delay(1); // reset Task Watchdog Timer (TWDT enabled by default in Arduino-ESP32 3.x)
 }
 
 /*
@@ -901,8 +905,24 @@ void on_SeedingAreaLED_Process(int8_t state)
   }
 }
 
+bool isRTCConnected()
+{
+  Wire.beginTransmission(0x68);
+  if (Wire.endTransmission() == 0)
+  {
+    LOG_TRACE("RTC found");
+    return true;
+  }
+  else
+  {
+    LOG_ERROR("RTC not found. Check wiring.");
+    return false;
+  }
+}
+
 void setupRTC()
 {
+
   RTC.begin();
   setSyncProvider([]()
                   { return RTC.get(); });
@@ -916,6 +936,10 @@ void setupRTC()
                            // value
     setTime(DEFAULT_TIME); // Sync Arduino clock to the time received on the
                            // Serial2 port
+  }
+  else
+  {
+    LOG_TRACE("RTC has set the system time");
   }
 }
 
@@ -1012,8 +1036,7 @@ void do_ONP_SPoll()
   if (heatingPadHOA.getCurrentState() == HOA_AUTO)
     doLightControl(&heatingPad);
 
-  sensors.requestTemperatures();
-  delay(500);
+  sensors.requestTemperatures(); // synchronous by default; conversion complete on return
 
   //   // TT_001T = sensors.getTempC(mixtureTemperatureAddress);
   float tmp = sensors.getTempCByIndex(0);
@@ -1031,11 +1054,26 @@ void do_ONP_SPoll()
 
   if (currentIOType == i2c_ph)
   {
-    AT_001.refresh();
+    if(AT_001.isConnected())
+    {
+      AT_001.refresh();
+    }
+    else
+    {
+      LOG_ERROR("Atlas pH sensor not found, skipping refresh");
+    }
   }
   else
   {
-    AT_002.refresh();
+    if(AT_002.isConnected())
+    {
+      AT_002.refresh();
+    }
+    else
+    {
+      LOG_ERROR("Atlas EC sensor not found, skipping refresh");
+    }
+
   }
 }
 
@@ -1380,7 +1418,7 @@ void initAppDefaults()
 
   seedingAreaLEDHOA.persist(HOA_OFF);
   seedingAreaLEDHOA.load();
-  on_HeatingPad_Process(HOA_OFF);
+  on_SeedingAreaLED_Process(HOA_OFF);
 
   growingChamberLEDHOA.persist(HOA_OFF);
   growingChamberLEDHOA.load();

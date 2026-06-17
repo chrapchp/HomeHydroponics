@@ -30,6 +30,7 @@ uint8_t defaultMAC[] = {0xDE, 0xAD, 0xBE, 0x00, 0x01, 0xFC};
 #define MQTT_STORE_SZ 550
 #define MQTT_TX_SZ 500
 
+#define RTC_DS32_ADDR 0x68 // I2C address for DS3232RTC
 // char mqttMsgOut[200];
 
 // static const constexpr char *mqttEUSendTopic = "Home/Hydroponic/Controller/EU";

@@ -9,6 +9,7 @@ lib/IOLib
 *.o
 *.obj
 *.hex
+*.bak
 
 .vscode
 .pio
