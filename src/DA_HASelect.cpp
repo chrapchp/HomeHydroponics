@@ -90,7 +90,7 @@ int8_t DA_HASelect::load()
     if (index >= 0 && index < maxOptions)
     {
 
-        setState(index, true);
+        setState(index, false);
         setCurrentState(int8_t(index));
         LOG_TRACE("Loaded index", index, "for select", getName(), "recall state:", getCurrentState());
         
