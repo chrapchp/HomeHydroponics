@@ -602,7 +602,7 @@ void setup()
   mqttClient.onConnected(&onMQTTConnected);
   mqttClient.onMessage(onMQTTMessage);
   
-  mqttClient.setBufferSize(2048);
+  mqttClient.setBufferSize(1024);
 
   if (isAppConfigured())
   {
@@ -727,6 +727,8 @@ void onIdle()
     rtcTime.setState(HANumeric((uint32_t)RTC.get(), HASensorNumber::PrecisionP0));
 
   sendCustomMQTTMessage(customStateTopic, NULL);
+
+  LOG_INFO("Free heap:", ESP.getFreeHeap(), "Min:", ESP.getMinFreeHeap(), "Stack HWM:", uxTaskGetStackHighWaterMark(NULL));
 }
 
 void loop()
