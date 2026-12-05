@@ -209,6 +209,8 @@ void setupRTC();
 // atlas sensor
 IO_TYPE currentIOType = i2c_ph;
 
+bool rtcConnected = false;
+
 // One Wire
 //
 //
@@ -577,7 +579,8 @@ void setup()
     // 1-wire
   sensors.begin();
   sensors.setWaitForConversion(false);
-  if (isRTCConnected())
+  rtcConnected = isRTCConnected();
+  if (rtcConnected)
     setupRTC();
 
   AT_001.setOnPollCallBack(onAtlasPhSample);
@@ -712,7 +715,7 @@ void onIdle()
   seedingAreaPadOnTime.setState(HANumeric((uint32_t)(heatingPad.onEpoch), HASensorNumber::PrecisionP0));
   seedingAreaPadOffTime.setState(HANumeric((uint32_t)(heatingPad.offEpoch), HASensorNumber::PrecisionP0));
 
-  if(isRTCConnected())
+  if(rtcConnected)
     rtcTime.setState(HANumeric((uint32_t)RTC.get(), HASensorNumber::PrecisionP0));
 
   sendCustomMQTTMessage(customStateTopic, NULL);
