@@ -210,6 +210,9 @@ void setupRTC();
 IO_TYPE currentIOType = i2c_ph;
 
 bool rtcConnected = false;
+bool atlasPhConnected = false;
+bool atlasEcConnected = false;
+bool tempSensorConnected = false;
 
 // One Wire
 //
@@ -591,6 +594,11 @@ void setup()
   AT_002.setPollingInterval(2000);
   AT_002.retrieveCompensatedTemperature();
 
+  atlasPhConnected = AT_001.isConnected();
+  atlasEcConnected = AT_002.isConnected();
+  tempSensorConnected = sensors.getDeviceCount() > 0;
+  LOG_INFO("Atlas pH:", atlasPhConnected, "Atlas EC:", atlasEcConnected, "Temp sensor:", tempSensorConnected);
+
   mqttClient.onConnected(&onMQTTConnected);
   mqttClient.onMessage(onMQTTMessage);
   
@@ -665,11 +673,11 @@ void onIdle()
   nutrientTempSensor.setValue(random(200) / 10.0f);
   phSensor.setValue(random(100) / 10.0f);
 #else
-  if (AT_001.isConnected())
+  if (atlasPhConnected)
     phSensor.setValue(AT_001.getSample());
   else
     LOG_ERROR("Atlas pH not found, skipping");
-  if (AT_002.isConnected())
+  if (atlasEcConnected)
     ecSensor.setValue(AT_002.getSample());
   else
     LOG_ERROR("Atlas EC not found, skipping");
@@ -1104,46 +1112,40 @@ void do_ONP_SPoll()
   if (heatingPadHOA.getCurrentState() == HOA_AUTO)
     doLightControl(&heatingPad);
 
-  static bool conversionPending = false;
-
-  if (conversionPending)
+  if (tempSensorConnected)
   {
-    float tmp = sensors.getTempCByIndex(0);
-    if (tmp == DEVICE_DISCONNECTED_C)
-      LOG_ERROR("Error: Could not read temperature data");
-    else
-    {
-      TT_001T = tmp;
-      LOG_DEBUG("Mixture Temp C:", TT_001T, "millis:", millis());
-    }
-    conversionPending = false;
-  }
+    static bool conversionPending = false;
 
-  sensors.requestTemperatures();
-  conversionPending = true;
+    if (conversionPending)
+    {
+      float tmp = sensors.getTempCByIndex(0);
+      if (tmp == DEVICE_DISCONNECTED_C)
+        LOG_ERROR("Error: Could not read temperature data");
+      else
+      {
+        TT_001T = tmp;
+        LOG_DEBUG("Mixture Temp C:", TT_001T, "millis:", millis());
+      }
+      conversionPending = false;
+    }
+
+    sensors.requestTemperatures();
+    conversionPending = true;
+  }
 
   if (currentIOType == i2c_ph)
   {
-    if(AT_001.isConnected())
-    {
+    if (atlasPhConnected)
       AT_001.refresh();
-    }
     else
-    {
       LOG_ERROR("Atlas pH sensor not found, skipping refresh");
-    }
   }
   else
   {
-    if(AT_002.isConnected())
-    {
+    if (atlasEcConnected)
       AT_002.refresh();
-    }
     else
-    {
       LOG_ERROR("Atlas EC sensor not found, skipping refresh");
-    }
-
   }
 }
 
