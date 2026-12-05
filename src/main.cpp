@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_system.h>
 
 /**
  *  @file   main.cpp
@@ -65,6 +66,9 @@ WiFiClient wifiClient;
 HAMqtt mqttClient(wifiClient, device, 40);
 
 HAButton deviceResetDefaults(RESET_TO_DEFAULTS_KEY);
+
+HASwitch inletValve(INLET_VALVE_KEY);
+
 
 HASensorNumber phSensor("ph", HASensorNumber::PrecisionP1);
 HASensorNumber ecSensor("ec", HASensorNumber::PrecisionP1);
@@ -183,9 +187,10 @@ void on_Circulation_Pump_Process(int8_t state);
 void on_GrowingChamberLED_Process(int8_t state);
 void on_HeatingPad_Process(int8_t state);
 void on_Fan_Process(int8_t state);
-void on_InletValve_Process(bool state,
-                           int aPin);
+// void on_InletValve_Process(bool state,
+//                           //  int aPin);
 
+void on_InletValve_Process(bool state, HASwitch* sender) ;
 void on_HS001B_Process(bool state,
                        int aPin);
 
@@ -235,7 +240,7 @@ DA_DiscreteOutput DY_001 = DA_DiscreteOutput(DY_002_PIN, HIGH);
 // // Growing Chamber LED 120V AC
 DA_DiscreteOutput XY_001 = DA_DiscreteOutput(XY_001_PIN, HIGH);
 
-// // Heartbeat LEDdebugOutputStream
+// // Heartbeat LED
 DA_DiscreteOutputTmr OY_001 = DA_DiscreteOutputTmr(OY_001_PIN,
                                                    HIGH,
                                                    DEFAULT_HEARTBEAT_DURATION,
@@ -268,9 +273,9 @@ DA_DiscreteInput LSHH_001 = DA_DiscreteInput(LSHH_001_PIN,
 // // DA_DiscreteInput SSH_101 = DA_DiscreteInput(9);
 
 // // Inlet H20 Open/Close
-DA_DiscreteInput HS_001 = DA_DiscreteInput(HS_001_PIN,
-                                           DA_DiscreteInput::ToggleDetect,
-                                           true);
+// DA_DiscreteInput HS_001 = DA_DiscreteInput(HS_001_PIN,
+//                                            DA_DiscreteInput::ToggleDetect,
+//                                            true);
 
 DA_DiscreteInput HS_001B = DA_DiscreteInput(HS_001B_PIN,
                                             DA_DiscreteInput::ToggleDetect,
@@ -315,15 +320,15 @@ DS3232RTC RTC;
 void onMQTTMessage(const char *topic, const uint8_t *payload, uint16_t length)
 {
 
-  // LOG_TRACE("Received MQTT message on topic", topic, "with payload length", length);
+  // LOG_DEBUG("Received MQTT message on topic", topic, "with payload length", length);
   if (strcmp(topic, customCmdTopic) == 0)
   {
-    LOG_TRACE("TOPIC", topic);
+    LOG_DEBUG("TOPIC", topic);
 
     char payloadStr[4]; // Small buffer for single-digit payload (e.g., "1")
     if (length >= sizeof(payloadStr))
     {
-      LOG_TRACE("Payload too long");
+      LOG_DEBUG("Payload too long");
       return;
     }
     memcpy(payloadStr, payload, length);
@@ -332,7 +337,7 @@ void onMQTTMessage(const char *topic, const uint8_t *payload, uint16_t length)
 
     if (value == 0)
     {
-      LOG_TRACE("onMQTTMessage: ph_high command received");
+      LOG_DEBUG("onMQTTMessage: ph_high command received");
     }
   }
 }
@@ -350,9 +355,12 @@ void setup()
 #ifdef DBG_LOG
   Serial.begin(115200);
   delay(500);
-  Serial.println("\n\nHome Hydroponics System Starting...");
+  LOG_INFO("\n\nHome Hydroponics System Starting...");
   debugOutputStream = &Serial;
 #endif
+
+  LOG_INFO("Reset reason:", (int)esp_reset_reason());
+  // 3=SW_RESET 7=TASK_WDT 8=INT_WDT 9=PANIC 12=BROWNOUT
 
   // Must call before any I2C (RTC, Atlas probes) — GPIO 9/10, not ESP32 defaults 21/22
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
@@ -362,11 +370,11 @@ void setup()
   while (WiFi.status() != WL_CONNECTED)
   {
     delay(500);
-    Serial.print(".");
+    LOG_DEBUG("Connecting to WiFi...");
+
   }
-  Serial.println("\nWiFi connected");
-  Serial.print("IP address: ");
-  Serial.println(WiFi.localIP());
+  LOG_INFO("WiFi connected");
+  LOG_INFO("IP address: ", WiFi.localIP());
 
   appPreferences.begin(APP_NAME, false);
 
@@ -378,6 +386,11 @@ void setup()
   deviceResetDefaults.onCommand(onButtonCommand);
   deviceResetDefaults.setIcon("mdi:restore");
   deviceResetDefaults.setName("Reset to Defaults");
+
+  inletValve.onCommand(on_InletValve_Process);
+  inletValve.setIcon("mdi:valve");
+  inletValve.setName("Inlet Valve");
+
 
   phSensor.setIcon("mdi:ph");
   phSensor.setName("pH");
@@ -552,16 +565,18 @@ void setup()
 
   // //   randomSeed(analogRead(0));
 
-  HS_001.setPollingInterval(500);   // ms
+  // HS_001.setPollingInterval(500);   // ms
   HS_001B.setPollingInterval(500);  // ms
   LSHH_001.setDebounceTime(1000);   // float switch bouncing around
   LSHH_001.setPollingInterval(500); // ms
   // HS_001.setOnEdgeEvent(&on_InletValve_Process);
   // LSHH_001.setOnEdgeEvent(&on_InletValve_Process);
   // HS_001B.setOnEdgeEvent(&on_HS001B_Process);
+  // HS_001B.setOnEdgeEvent(&on_InletValve_Process);
 
     // 1-wire
   sensors.begin();
+  sensors.setWaitForConversion(false);
   if (isRTCConnected())
     setupRTC();
 
@@ -631,10 +646,10 @@ void sendCustomMQTTMessage(const char *aTopic,
     doc["RCTStatus"] = timeStatus();
 
     // String payload;
-    char payload[192];
+    char payload[256];
     serializeJson(doc, payload, sizeof(payload));
 
-    // LOG_TRACE("custom mqtt message", payload);
+    // LOG_DEBUG("custom mqtt message", payload);
     mqttClient.publish(aTopic, payload, true);
   }
 }
@@ -658,9 +673,9 @@ void onIdle()
 
   nutrientTempSensor.setValue(TT_001T);
 #endif
-  LOG_TRACE("ECL", ecSensor.getCurrentValue().toFloat());
-  LOG_TRACE("pH:", phSensor.getCurrentValue().toFloat());
-  LOG_TRACE("nut temp to ha:", nutrientTempSensor.getCurrentValue().toFloat());
+  LOG_DEBUG("ECL", ecSensor.getCurrentValue().toFloat());
+  LOG_DEBUG("pH:", phSensor.getCurrentValue().toFloat());
+  LOG_DEBUG("nut temp to ha:", nutrientTempSensor.getCurrentValue().toFloat());
 
   circulationPumpStatus.setState(PY_001.isActive());
 
@@ -706,6 +721,14 @@ void onIdle()
 void loop()
 {
 
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    LOG_WARN("WiFi lost, reconnecting...");
+    WiFi.reconnect();
+    delay(500);
+    return;
+  }
+
   mqttClient.loop();
   refreshDiscreteInputs();
   refreshDiscreteOutputs();
@@ -720,23 +743,62 @@ void loop()
    Only open inlet H20 Valve iff no Hi-Hi water level
    note LSHH is low on high level
  */
-void on_InletValve_Process(bool state, int aPin)
+
+// void on_InletValve_Process(bool state, int aPin)
+// {
+
+//   LOG_DEBUG("on_InletValve_Process", state, aPin);
+//   LOG_TRACE("HS_001", HS_001.getSample());
+//   LOG_TRACE("LSHH_001", LSHH_001.getSample());
+//   if ((HS_001B.getSample() == LOW) &&
+//       (LSHH_001.getSample() == HIGH))
+//     VY_001A.activate();
+//   else
+//     VY_001A.reset();
+// }
+
+
+// void on_LevelChange(bool state, int aPin)
+// {
+
+
+
+//       on_InletValve_Process(state, &inletValve);
+
+//   // LOG_DEBUG("on_InletValve_Process", state, aPin);
+//   // // LOG_DEBUG("HS_001", HS_001.getSample());
+//   // // LOG_DEBUG("LSHH_001", LSHH_001.getSample());
+//   // if ((HS_001.getSample() == LOW) &&
+//   //     (LSHH_001.getSample() == LOW))
+//   //   VY_001A.activate();
+//   // else
+//   //   VY_001A.reset();
+// }
+
+void on_InletValve_Process(bool state, HASwitch* sender)
 {
 
-  LOG_TRACE("on_InletValve_Process", state, aPin);
-  // LOG_TRACE("HS_001", HS_001.getSample());
-  // LOG_TRACE("LSHH_001", LSHH_001.getSample());
-  if ((HS_001.getSample() == LOW) &&
-      (LSHH_001.getSample() == LOW))
+  LOG_DEBUG("on_InletValve_Process", state, sender->getName());
+  // LOG_DEBUG("HS_001", HS_001.getSample());
+
+  if ( (state == HIGH) && (LSHH_001.getSample() == HIGH) )
+  {
     VY_001A.activate();
-  else
+    LOG_DEBUG("Inlet Valve Activated");
+  }
+  else{
     VY_001A.reset();
+    LOG_DEBUG("Inlet Valve Deactivated");
+  }
+  if (mqttClient.getState() == MQTT_CONNECTED)
+    sender->setState(state);
 }
+
 
 void on_HS001B_Process(bool state, int aPin)
 {
 
-  LOG_TRACE("on_HS001B_Process", state, aPin);
+  LOG_DEBUG("on_HS001B_Process", state, aPin);
 }
 
 void on_watchdogTimerEvent(bool state)
@@ -746,12 +808,12 @@ void on_watchdogTimerEvent(bool state)
 
 void on_Circulation_Pump_Process(int8_t state)
 {
-  LOG_TRACE("on_Circulation_Pump_Process", state);
+  LOG_DEBUG("on_Circulation_Pump_Process", state);
 
   switch (state)
   {
   case HOA_HAND:
-    // LOG_TRACE("CircPmpHOA:Hand");
+    // LOG_DEBUG("CircPmpHOA:Hand");
     circulationPumpHOA.setState(HOA_HAND, true);
     PY_001.pauseTimer();
     PY_001.disable();
@@ -760,7 +822,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   case HOA_OFF:
-    LOG_TRACE("CircPmpHOA:Off");
+    LOG_DEBUG("CircPmpHOA:Off");
     circulationPumpHOA.setState(HOA_OFF, true);
     PY_001.pauseTimer();
     PY_001.disable();
@@ -768,7 +830,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   case HOA_AUTO:
-    LOG_TRACE("CircPmpHOA:Auto");
+    LOG_DEBUG("CircPmpHOA:Auto");
     circulationPumpHOA.setState(HOA_AUTO, true);
     PY_001.enable();
     PY_001.resumeTimer();
@@ -778,7 +840,7 @@ void on_Circulation_Pump_Process(int8_t state)
     break;
 
   default:
-    LOG_TRACE("CircPmpHOA:Unknown");
+    LOG_DEBUG("CircPmpHOA:Unknown");
     break;
   }
 }
@@ -786,7 +848,7 @@ void on_Circulation_Pump_Process(int8_t state)
 void on_HeatingPad_Process(int8_t state)
 {
 
-  LOG_TRACE("on_HeatingPad_Process", state);
+  LOG_DEBUG("on_HeatingPad_Process", state);
   switch (state)
   {
   case HOA_HAND:
@@ -814,7 +876,7 @@ void on_HeatingPad_Process(int8_t state)
 void on_Fan_Process(int8_t state)
 {
 
-  LOG_TRACE("on_Fan_Process", state);
+  LOG_DEBUG("on_Fan_Process", state);
   switch (state)
   {
   case HOA_HAND:
@@ -831,7 +893,6 @@ void on_Fan_Process(int8_t state)
     fanHOA.setState(HOA_OFF, true);
     FY_001.pauseTimer();
     FY_001.disable();
-
     break;
 
   case HOA_AUTO:
@@ -845,14 +906,14 @@ void on_Fan_Process(int8_t state)
     break;
 
   default:
-    LOG_TRACE("FanHOA:Unknown");
+    LOG_DEBUG("FanHOA:Unknown");
     break;
   }
 }
 
 void on_GrowingChamberLED_Process(int8_t state)
 {
-  LOG_TRACE("on_GrowingChamberLED_Process", state);
+  LOG_DEBUG("on_GrowingChamberLED_Process", state);
 
   switch (state)
   {
@@ -880,7 +941,7 @@ void on_GrowingChamberLED_Process(int8_t state)
 void on_SeedingAreaLED_Process(int8_t state)
 {
 
-  LOG_TRACE("on_SeedingAreaLED_Process", state);
+  LOG_DEBUG("on_SeedingAreaLED_Process", state);
 
   switch (state)
   {
@@ -910,7 +971,7 @@ bool isRTCConnected()
   Wire.beginTransmission(0x68);
   if (Wire.endTransmission() == 0)
   {
-    LOG_TRACE("RTC found");
+    LOG_DEBUG("RTC found");
     return true;
   }
   else
@@ -919,7 +980,7 @@ bool isRTCConnected()
     return false;
   }
 }
-
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 void setupRTC()
 {
 
@@ -939,8 +1000,12 @@ void setupRTC()
   }
   else
   {
-    LOG_TRACE("RTC has set the system time");
+    LOG_DEBUG("RTC has set the system time");
   }
+
+
+
+
 }
 
 void onAtlasPhSample(IO_TYPE type, float value)
@@ -958,7 +1023,7 @@ void onAtlasECSample(IO_TYPE type, float value)
 void refreshDiscreteInputs()
 {
   LSHH_001.refresh();
-  HS_001.refresh();
+  // HS_001.refresh();
   HS_001B.refresh();
 }
 
@@ -1036,21 +1101,23 @@ void do_ONP_SPoll()
   if (heatingPadHOA.getCurrentState() == HOA_AUTO)
     doLightControl(&heatingPad);
 
-  sensors.requestTemperatures(); // synchronous by default; conversion complete on return
+  static bool conversionPending = false;
 
-  //   // TT_001T = sensors.getTempC(mixtureTemperatureAddress);
-  float tmp = sensors.getTempCByIndex(0);
-
-  if (tmp == DEVICE_DISCONNECTED_C)
+  if (conversionPending)
   {
-    LOG_ERROR("Error: Could not read temperature data");
-    return;
+    float tmp = sensors.getTempCByIndex(0);
+    if (tmp == DEVICE_DISCONNECTED_C)
+      LOG_ERROR("Error: Could not read temperature data");
+    else
+    {
+      TT_001T = tmp;
+      LOG_DEBUG("Mixture Temp C:", TT_001T, "millis:", millis());
+    }
+    conversionPending = false;
   }
-  else
 
-    TT_001T = tmp;
-
-  LOG_TRACE("Mixture Temp C:", TT_001T, "millis:", millis());
+  sensors.requestTemperatures();
+  conversionPending = true;
 
   if (currentIOType == i2c_ph)
   {
@@ -1165,7 +1232,7 @@ time_t eventTimeToLocal(time_t utcAlarmTime)
 void setCirculationPumpOnDuration(uint32_t aDuration)
 {
 
-  LOG_TRACE("setCirculationPumpOnDuration:", aDuration);
+  LOG_DEBUG("setCirculationPumpOnDuration:", aDuration);
 
   PY_001.setActiveDuration((uint16_t)aDuration);
 
@@ -1175,7 +1242,7 @@ void setCirculationPumpOnDuration(uint32_t aDuration)
 
 void setCirculationPumpOffDuration(uint32_t aDuration)
 {
-  LOG_TRACE("setCirculationPumpOffDuration:", aDuration);
+  LOG_DEBUG("setCirculationPumpOffDuration:", aDuration);
 
   PY_001.setInactiveDuration((uint16_t)aDuration);
 
@@ -1185,7 +1252,7 @@ void setCirculationPumpOffDuration(uint32_t aDuration)
 
 void setFanOnDuration(uint32_t aDuration)
 {
-  LOG_TRACE("setFanOnDuration:", aDuration);
+  LOG_DEBUG("setFanOnDuration:", aDuration);
 
   FY_001.setActiveDuration((uint16_t)aDuration);
   appPreferences.putUShort(FAN_ON_DURATION_KEY,
@@ -1194,7 +1261,7 @@ void setFanOnDuration(uint32_t aDuration)
 
 void setFanOffDuration(uint32_t aDuration)
 {
-  LOG_TRACE("setFanOffDuration:", aDuration);
+  LOG_DEBUG("setFanOffDuration:", aDuration);
 
   FY_001.setInactiveDuration((uint16_t)aDuration);
   appPreferences.putUShort(FAN_OFF_DURATION_KEY,
@@ -1203,7 +1270,7 @@ void setFanOffDuration(uint32_t aDuration)
 
 void setHeatingPadOnTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setHeatingPadOnTime:", anEpoch);
+  LOG_DEBUG("setHeatingPadOnTime:", anEpoch);
   heatingPad.onEpoch = alarmTimeToUTC(anEpoch);
 
   appPreferences.putUInt(HEATING_PAD_ON_TIME_KEY,
@@ -1212,7 +1279,7 @@ void setHeatingPadOnTime(uint32_t anEpoch)
 
 void setHeatingPadOffTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setHeatingPadOffTime:", anEpoch);
+  LOG_DEBUG("setHeatingPadOffTime:", anEpoch);
   heatingPad.offEpoch = alarmTimeToUTC(anEpoch);
 
   appPreferences.putUInt(HEATING_PAD_OFF_TIME_KEY,
@@ -1221,7 +1288,7 @@ void setHeatingPadOffTime(uint32_t anEpoch)
 
 void setGrowingChamberLightsOnTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setGrowingChamberLightsOnTime:", anEpoch);
+  LOG_DEBUG("setGrowingChamberLightsOnTime:", anEpoch);
 
   growingChamberLights.onEpoch = alarmTimeToUTC(anEpoch);
 
@@ -1231,7 +1298,7 @@ void setGrowingChamberLightsOnTime(uint32_t anEpoch)
 
 void setGrowingChamberLightsOffTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setGrowingChamberLightsOffTime:", anEpoch);
+  LOG_DEBUG("setGrowingChamberLightsOffTime:", anEpoch);
 
   growingChamberLights.offEpoch = alarmTimeToUTC(anEpoch);
 
@@ -1241,7 +1308,7 @@ void setGrowingChamberLightsOffTime(uint32_t anEpoch)
 
 void setSeedingAreaLightsOnTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setSeedingAreaLightsOnTime:", anEpoch);
+  LOG_DEBUG("setSeedingAreaLightsOnTime:", anEpoch);
 
   seedingAreaLights.onEpoch = alarmTimeToUTC(anEpoch);
 
@@ -1251,7 +1318,7 @@ void setSeedingAreaLightsOnTime(uint32_t anEpoch)
 
 void setSeedingAreaLightsOffTime(uint32_t anEpoch)
 {
-  LOG_TRACE("setSeedingAreaLightsOffTime:", anEpoch);
+  LOG_DEBUG("setSeedingAreaLightsOffTime:", anEpoch);
 
   seedingAreaLights.offEpoch = alarmTimeToUTC(anEpoch);
   appPreferences.putUInt(SEEDING_AREA_OFF_TIME_KEY,
@@ -1260,7 +1327,7 @@ void setSeedingAreaLightsOffTime(uint32_t anEpoch)
 
 void setBoardTime(HANumeric number, HANumber *sender)
 {
-  LOG_TRACE("setBoardTime:", number.toUInt32());
+  LOG_DEBUG("setBoardTime:", number.toUInt32());
   time_t anEpoch = (time_t)number.toUInt32();
 
   RTC.set(anEpoch); // set the RTC and the system time to the received value
@@ -1279,7 +1346,7 @@ void updateCalibration(int status, const char *key)
 
 void doPHCalibration(int8_t mode)
 {
-  LOG_TRACE("doPHCalibration mode", mode);
+  LOG_DEBUG("doPHCalibration mode", mode);
   switch (mode)
   {
   case CALIBRATE_HIGH:
@@ -1315,7 +1382,7 @@ void doPHCalibration(int8_t mode)
 
 void doECCalibration(int8_t mode)
 {
-  LOG_TRACE("doECCalibration mode", mode);
+  LOG_DEBUG("doECCalibration mode", mode);
   switch (mode)
   {
   case CALIBRATE_HIGH:
@@ -1445,7 +1512,7 @@ bool isAppConfigured()
 
 void loadConfig()
 {
-  LOG_TRACE("loadConfig");
+  LOG_DEBUG("loadConfig");
   growingChamberLights.offEpoch = (time_t)appPreferences.getUInt(GROWING_CHAMBER_OFF_TIME_KEY, DEFAULT_LIGHTS_OFF_ALARM_TIME);
   growingChamberLights.onEventOff = doGrowingChamberLightsOff;
   growingChamberLights.onEpoch = (time_t)appPreferences.getUInt(GROWING_CHAMBER_ON_TIME_KEY, DEFAULT_LIGHTS_ON_ALARM_TIME);
@@ -1476,8 +1543,8 @@ void loadConfig()
 
 void onHOACommand(int8_t index, HASelect *sender)
 {
-  LOG_TRACE("onHOACommand: sender:", sender->getName());
-  LOG_TRACE("onHOACommand: index:", index);
+  LOG_DEBUG("onHOACommand: sender:", sender->getName());
+  LOG_DEBUG("onHOACommand: index:", index);
   if (sender == &circulationPumpHOA)
   {
     on_Circulation_Pump_Process(index);
@@ -1547,16 +1614,16 @@ void onFanDurationCommand(HANumeric number, HANumber *sender)
 
 void onGrowingChamberLEDTimeCommand(HANumeric number, HANumber *sender)
 {
-  LOG_TRACE("onGrowingChamberLEDTimeCommand:");
+  LOG_DEBUG("onGrowingChamberLEDTimeCommand:");
   if (sender == &growingChamberLEDOnTime)
   {
-    LOG_TRACE("onGrowingChamberLEDTimeCommand - On:", number.toUInt32());
+    LOG_DEBUG("onGrowingChamberLEDTimeCommand - On:", number.toUInt32());
     setGrowingChamberLightsOnTime(number.toUInt32());
     growingChamberLEDOnTime.setState(number);
   }
   else
   {
-    LOG_TRACE("onGrowingChamberLEDTimeCommand - Off:", number.toUInt32());
+    LOG_DEBUG("onGrowingChamberLEDTimeCommand - Off:", number.toUInt32());
     setGrowingChamberLightsOffTime(number.toUInt32());
     growingChamberLEDOffTime.setState(number);
   }
@@ -1565,7 +1632,7 @@ void onGrowingChamberLEDTimeCommand(HANumeric number, HANumber *sender)
 void onSeedingAreaLEDTimeCommand(HANumeric number, HANumber *sender)
 {
 
-  LOG_TRACE("onSeedingAreaLEDTimeCommand:");
+  LOG_DEBUG("onSeedingAreaLEDTimeCommand:");
   if (sender == &seedingAreaLEDOnTime)
   {
 
@@ -1582,7 +1649,7 @@ void onSeedingAreaLEDTimeCommand(HANumeric number, HANumber *sender)
 
 void onSeedingAreaPadTimeCommand(HANumeric number, HANumber *sender)
 {
-  LOG_TRACE("onSeedingAreaPadTimeCommand():", number.toUInt32());
+  LOG_DEBUG("onSeedingAreaPadTimeCommand():", number.toUInt32());
 
   if (sender == &seedingAreaPadOnTime)
   {
@@ -1599,10 +1666,10 @@ void onSeedingAreaPadTimeCommand(HANumeric number, HANumber *sender)
 
 void onButtonCommand(HAButton *sender)
 {
-  LOG_TRACE("onButtonCommand: sender:", sender->getName());
+  LOG_DEBUG("onButtonCommand: sender:", sender->getName());
   if (sender == &deviceResetDefaults)
   {
-    LOG_TRACE("onButtonCommand: Reset to defaults");
+    LOG_DEBUG("onButtonCommand: Reset to defaults");
     initAppDefaults();
     loadConfig();
   }

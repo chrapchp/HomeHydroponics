@@ -65,6 +65,7 @@ static const constexpr char *FAN_OFF_DURATION_KEY = "fanOffDur";
 static const constexpr char *CIRCULATION_PUMP_ON_DURATION_KEY = "cpOnDur";
 static const constexpr char *CIRCULATION_PUMP_OFF_DURATION_KEY = "cpOffDur";
 static const constexpr char *RESET_TO_DEFAULTS_KEY = "resetDefaults";
+static const constexpr char *INLET_VALVE_KEY = "inletValve";
 
 static const constexpr char *PH_HIGH_CAL_EPOCH_KEY = "phHighCalTime";
 static const constexpr char *PH_MID_CAL_EPOCH_KEY = "phMidCalTime";
