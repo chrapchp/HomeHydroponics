@@ -827,7 +827,7 @@ void on_Circulation_Pump_Process(int8_t state)
   {
   case HOA_HAND:
     // LOG_DEBUG("CircPmpHOA:Hand");
-    circulationPumpHOA.setState(HOA_HAND, true);
+    circulationPumpHOA.setState(HOA_HAND, mqttClient.getState() == MQTT_CONNECTED);
     PY_001.pauseTimer();
     PY_001.disable();
     PY_001.forceActive(); // force the pump on
@@ -836,7 +836,7 @@ void on_Circulation_Pump_Process(int8_t state)
 
   case HOA_OFF:
     LOG_DEBUG("CircPmpHOA:Off");
-    circulationPumpHOA.setState(HOA_OFF, true);
+    circulationPumpHOA.setState(HOA_OFF, mqttClient.getState() == MQTT_CONNECTED);
     PY_001.pauseTimer();
     PY_001.disable();
 
@@ -844,7 +844,7 @@ void on_Circulation_Pump_Process(int8_t state)
 
   case HOA_AUTO:
     LOG_DEBUG("CircPmpHOA:Auto");
-    circulationPumpHOA.setState(HOA_AUTO, true);
+    circulationPumpHOA.setState(HOA_AUTO, mqttClient.getState() == MQTT_CONNECTED);
     PY_001.enable();
     PY_001.resumeTimer();
 
@@ -867,18 +867,18 @@ void on_HeatingPad_Process(int8_t state)
   case HOA_HAND:
     DY_001.disable();
     DY_001.forceActive(); // force the Flowing on
-    heatingPadHOA.setState(HOA_HAND, true);
+    heatingPadHOA.setState(HOA_HAND, mqttClient.getState() == MQTT_CONNECTED);
     break;
 
   case HOA_OFF:
     DY_001.disable();
-    heatingPadHOA.setState(HOA_OFF, true);
+    heatingPadHOA.setState(HOA_OFF, mqttClient.getState() == MQTT_CONNECTED);
 
     break;
 
   case HOA_AUTO:
     DY_001.enable();
-    heatingPadHOA.setState(HOA_AUTO, true);
+    heatingPadHOA.setState(HOA_AUTO, mqttClient.getState() == MQTT_CONNECTED);
     break;
 
   default:
@@ -894,7 +894,7 @@ void on_Fan_Process(int8_t state)
   {
   case HOA_HAND:
 
-    fanHOA.setState(HOA_HAND, true);
+    fanHOA.setState(HOA_HAND, mqttClient.getState() == MQTT_CONNECTED);
     FY_001.pauseTimer();
     FY_001.disable();
     FY_001.forceActive(); // force the fan on
@@ -903,14 +903,14 @@ void on_Fan_Process(int8_t state)
 
   case HOA_OFF:
 
-    fanHOA.setState(HOA_OFF, true);
+    fanHOA.setState(HOA_OFF, mqttClient.getState() == MQTT_CONNECTED);
     FY_001.pauseTimer();
     FY_001.disable();
     break;
 
   case HOA_AUTO:
 
-    fanHOA.setState(HOA_AUTO, true);
+    fanHOA.setState(HOA_AUTO, mqttClient.getState() == MQTT_CONNECTED);
     FY_001.enable();
     FY_001.resumeTimer();
 
@@ -931,18 +931,18 @@ void on_GrowingChamberLED_Process(int8_t state)
   switch (state)
   {
   case HOA_HAND:
-    growingChamberLEDHOA.setState(HOA_HAND, true);
+    growingChamberLEDHOA.setState(HOA_HAND, mqttClient.getState() == MQTT_CONNECTED);
     XY_001.disable();
     XY_001.forceActive(); // force the Flowing on
     break;
 
   case HOA_OFF:
-    growingChamberLEDHOA.setState(HOA_OFF, true);
+    growingChamberLEDHOA.setState(HOA_OFF, mqttClient.getState() == MQTT_CONNECTED);
     XY_001.disable();
     break;
 
   case HOA_AUTO:
-    growingChamberLEDHOA.setState(HOA_AUTO, true);
+    growingChamberLEDHOA.setState(HOA_AUTO, mqttClient.getState() == MQTT_CONNECTED);
     XY_001.enable();
     break;
 
@@ -959,18 +959,18 @@ void on_SeedingAreaLED_Process(int8_t state)
   switch (state)
   {
   case HOA_HAND:
-    seedingAreaLEDHOA.setState(HOA_HAND, true);
+    seedingAreaLEDHOA.setState(HOA_HAND, mqttClient.getState() == MQTT_CONNECTED);
     XY_002.disable();
     XY_002.forceActive(); // force the Flowing on
     break;
 
   case HOA_OFF:
-    seedingAreaLEDHOA.setState(HOA_OFF, true);
+    seedingAreaLEDHOA.setState(HOA_OFF, mqttClient.getState() == MQTT_CONNECTED);
     XY_002.disable();
     break;
 
   case HOA_AUTO:
-    seedingAreaLEDHOA.setState(HOA_AUTO, true);
+    seedingAreaLEDHOA.setState(HOA_AUTO, mqttClient.getState() == MQTT_CONNECTED);
     XY_002.enable();
     break;
 
