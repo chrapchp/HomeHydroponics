@@ -603,6 +603,7 @@ void setup()
   mqttClient.onMessage(onMQTTMessage);
   
   mqttClient.setBufferSize(1024);
+  wifiClient.setTimeout(1000); // 1s TCP connect timeout: 1s+3s CONNACK < 5s TWDT
 
   if (isAppConfigured())
   {
