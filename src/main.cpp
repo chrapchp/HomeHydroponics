@@ -567,6 +567,8 @@ void setup()
   rtcTime.onCommand(&setBoardTime);
 
   randomSeed(esp_random());
+  LOG_INFO("setup mid-point millis:", millis());
+  delay(10); // yield to idle task mid-setup to feed TWDT
 
   // //   randomSeed(analogRead(0));
 
@@ -621,6 +623,8 @@ void setup()
   growingChamberLEDHOA.load();
   seedingAreaLEDHOA.load();
   circulationPumpHOA.load();
+  LOG_INFO("setup pre-process millis:", millis());
+  delay(10); // yield to idle task before on_XXX_Process calls to feed TWDT
 
   on_GrowingChamberLED_Process(growingChamberLEDHOA.getCurrentState());
   on_SeedingAreaLED_Process(seedingAreaLEDHOA.getCurrentState());
