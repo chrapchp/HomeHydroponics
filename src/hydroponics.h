@@ -93,8 +93,8 @@ inline constexpr int HOA_HAND = 0;
 inline constexpr int HOA_OFF = 1;
 inline constexpr int HOA_AUTO = 2;
 
-inline constexpr int I2C_SDA_PIN = 9;  // GPIO pin for I2C SDA
-inline constexpr int I2C_SCL_PIN = 10; // GPIO pin for I2C SCL
+inline constexpr int I2C_SDA_PIN = 4 ;// 9;  // GPIO pin for I2C SDA
+inline constexpr int I2C_SCL_PIN = 5 ;// 10; // GPIO pin for I2C SCL
 
 inline constexpr int HS_001_PIN = 47;   // GPIO pin for Inlet H20 Open/Close sensor
 inline constexpr int HS_001B_PIN = 35;   // GPIO pin SPARE
