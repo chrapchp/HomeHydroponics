@@ -289,8 +289,7 @@ static MqttHa haClient(mqttBroker, mqttPort, deviceID);
 
 static constexpr int kDiscSteps = 37;
 
-// All discovery payloads built with snprintf — no ArduinoJson, no heap allocation.
-// devBlock is a pre-built suffix: ,\"availability_topic\":\"...\",\"device\":{...}}
+
 // It closes both the device object AND the outer entity object.
 // Format UTC epoch as ISO 8601; outputs "unknown" for epoch 0
 static void epochToISO(uint32_t epoch, char* buf, size_t len) {
@@ -339,348 +338,208 @@ static void doECCalibration(int8_t mode) {
     }
 }
 
-static void publishDiscoveryStep(int step, const char* devBlock) {
+static void publishDiscoveryStep(int step, const HaDiscovery& disco) {
     char buf[768];
     char topic[96];
+
+    static const char* const hoaOpts[]   = {"Hand", "Off", "Auto"};
+    static const char* const phCalOpts[] = {"High", "Mid", "Low", "Clear"};
+    static const char* const ecCalOpts[] = {"High", "Dry", "Low", "Clear"};
 
     switch (step) {
     // ── CP ────────────────────────────────────────────────────────────────────
     case 0:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP HOA\",\"unique_id\":\"cpHOA\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpHOA }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"Hand\",\"Off\",\"Auto\"],\"icon\":\"mdi:water-pump\"%s",
-            mqttStateTopic, mqttCpHoaCmd, devBlock);
+        disco.select(buf, sizeof(buf), "cpHOA", "CP HOA",
+            mqttCpHoaCmd, "{{ value_json.cpHOA }}", hoaOpts, 3, "mdi:water-pump");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "cpHOA");
         break;
     case 1:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP On SP\",\"unique_id\":\"cpOnSP\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpOnSP }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"min\":10,\"max\":3600,\"unit_of_measurement\":\"s\""
-            ",\"icon\":\"mdi:timer-edit-outline\"%s",
-            mqttStateTopic, mqttCpOnDurCmd, devBlock);
+        disco.number(buf, sizeof(buf), "cpOnSP", "CP On SP",
+            mqttCpOnDurCmd, "{{ value_json.cpOnSP }}", 10, 3600, 1, "s", "mdi:timer-edit-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "number", mqttNodeId, "cpOnSP");
         break;
     case 2:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP Off SP\",\"unique_id\":\"cpOffSP\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpOffSP }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"min\":10,\"max\":3600,\"unit_of_measurement\":\"s\""
-            ",\"icon\":\"mdi:timer-edit-outline\"%s",
-            mqttStateTopic, mqttCpOffDurCmd, devBlock);
+        disco.number(buf, sizeof(buf), "cpOffSP", "CP Off SP",
+            mqttCpOffDurCmd, "{{ value_json.cpOffSP }}", 10, 3600, 1, "s", "mdi:timer-edit-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "number", mqttNodeId, "cpOffSP");
         break;
     case 3:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP On PV\",\"unique_id\":\"cpOnPV\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpOnPV }}\""
-            ",\"unit_of_measurement\":\"s\",\"icon\":\"mdi:timer-refresh-outline\"%s",
-            mqttStateTopic, devBlock);
+        disco.sensor(buf, sizeof(buf), "cpOnPV", "CP On PV",
+            "{{ value_json.cpOnPV }}", "s", nullptr, "mdi:timer-refresh-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "cpOnPV");
         break;
     case 4:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP Off PV\",\"unique_id\":\"cpOffPV\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpOffPV }}\""
-            ",\"unit_of_measurement\":\"s\",\"icon\":\"mdi:timer-refresh-outline\"%s",
-            mqttStateTopic, devBlock);
+        disco.sensor(buf, sizeof(buf), "cpOffPV", "CP Off PV",
+            "{{ value_json.cpOffPV }}", "s", nullptr, "mdi:timer-refresh-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "cpOffPV");
         break;
     case 5:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"CP Status\",\"unique_id\":\"cpSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.cpSt }}\""
-            ",\"icon\":\"mdi:sprinkler-fire\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "cpSt", "CP Status",
+            "{{ value_json.cpSt }}", nullptr, "mdi:sprinkler-fire");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "cpSt");
         break;
     // ── SA LED ────────────────────────────────────────────────────────────────
     case 6:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"SA LED HOA\",\"unique_id\":\"saHOA\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.saHOA }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"Hand\",\"Off\",\"Auto\"],\"icon\":\"mdi:led-strip-variant\"%s",
-            mqttStateTopic, mqttSaLEDHoaCmd, devBlock);
+        disco.select(buf, sizeof(buf), "saHOA", "SA LED HOA",
+            mqttSaLEDHoaCmd, "{{ value_json.saHOA }}", hoaOpts, 3, "mdi:led-strip-variant");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "saHOA");
         break;
     case 7:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"SA On Time\",\"unique_id\":\"saOnTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.saOnTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-start\"%s",
-            mqttStateTopic, mqttSaOnTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "saOnTime", "SA On Time",
+            mqttSaOnTimeCmd, "{{ value_json.saOnTime }}", "mdi:clock-start");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "saOnTime");
         break;
     case 8:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"SA Off Time\",\"unique_id\":\"saOffTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.saOffTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-end\"%s",
-            mqttStateTopic, mqttSaOffTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "saOffTime", "SA Off Time",
+            mqttSaOffTimeCmd, "{{ value_json.saOffTime }}", "mdi:clock-end");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "saOffTime");
         break;
     case 9:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"SA Status\",\"unique_id\":\"saSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.saSt }}\""
-            ",\"icon\":\"mdi:sprout\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "saSt", "SA Status",
+            "{{ value_json.saSt }}", nullptr, "mdi:sprout");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "saSt");
         break;
     // ── GC LED ────────────────────────────────────────────────────────────────
     case 10:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"GC LED HOA\",\"unique_id\":\"gcHOA\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.gcHOA }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"Hand\",\"Off\",\"Auto\"],\"icon\":\"mdi:ceiling-light\"%s",
-            mqttStateTopic, mqttGcLEDHoaCmd, devBlock);
+        disco.select(buf, sizeof(buf), "gcHOA", "GC LED HOA",
+            mqttGcLEDHoaCmd, "{{ value_json.gcHOA }}", hoaOpts, 3, "mdi:ceiling-light");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "gcHOA");
         break;
     case 11:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"GC On Time\",\"unique_id\":\"gcOnTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.gcOnTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-start\"%s",
-            mqttStateTopic, mqttGcOnTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "gcOnTime", "GC On Time",
+            mqttGcOnTimeCmd, "{{ value_json.gcOnTime }}", "mdi:clock-start");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "gcOnTime");
         break;
     case 12:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"GC Off Time\",\"unique_id\":\"gcOffTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.gcOffTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-end\"%s",
-            mqttStateTopic, mqttGcOffTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "gcOffTime", "GC Off Time",
+            mqttGcOffTimeCmd, "{{ value_json.gcOffTime }}", "mdi:clock-end");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "gcOffTime");
         break;
     case 13:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"GC Status\",\"unique_id\":\"gcSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.gcSt }}\""
-            ",\"icon\":\"mdi:greenhouse\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "gcSt", "GC Status",
+            "{{ value_json.gcSt }}", nullptr, "mdi:greenhouse");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "gcSt");
         break;
     // ── Heating pad ───────────────────────────────────────────────────────────
     case 14:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"HP HOA\",\"unique_id\":\"hpHOA\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.hpHOA }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"Hand\",\"Off\",\"Auto\"],\"icon\":\"mdi:heat-pump\"%s",
-            mqttStateTopic, mqttHpHoaCmd, devBlock);
+        disco.select(buf, sizeof(buf), "hpHOA", "HP HOA",
+            mqttHpHoaCmd, "{{ value_json.hpHOA }}", hoaOpts, 3, "mdi:heat-pump");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "hpHOA");
         break;
     case 15:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"HP On Time\",\"unique_id\":\"hpOnTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.hpOnTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-start\"%s",
-            mqttStateTopic, mqttHpOnTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "hpOnTime", "HP On Time",
+            mqttHpOnTimeCmd, "{{ value_json.hpOnTime }}", "mdi:clock-start");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "hpOnTime");
         break;
     case 16:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"HP Off Time\",\"unique_id\":\"hpOffTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.hpOffTime }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:clock-end\"%s",
-            mqttStateTopic, mqttHpOffTimeCmd, devBlock);
+        disco.time(buf, sizeof(buf), "hpOffTime", "HP Off Time",
+            mqttHpOffTimeCmd, "{{ value_json.hpOffTime }}", "mdi:clock-end");
         HaDiscovery::configTopic(topic, sizeof(topic), "time", mqttNodeId, "hpOffTime");
         break;
     case 17:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"HP Status\",\"unique_id\":\"hpSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.hpSt }}\""
-            ",\"icon\":\"mdi:radiator\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "hpSt", "HP Status",
+            "{{ value_json.hpSt }}", nullptr, "mdi:radiator");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "hpSt");
         break;
     // ── Fan ───────────────────────────────────────────────────────────────────
     case 18:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"FAN HOA\",\"unique_id\":\"fanHOA\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.fanHOA }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"Hand\",\"Off\",\"Auto\"],\"icon\":\"mdi:fan\"%s",
-            mqttStateTopic, mqttFanHoaCmd, devBlock);
+        disco.select(buf, sizeof(buf), "fanHOA", "FAN HOA",
+            mqttFanHoaCmd, "{{ value_json.fanHOA }}", hoaOpts, 3, "mdi:fan");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "fanHOA");
         break;
     case 19:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"FAN On SP\",\"unique_id\":\"fanOnSP\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.fanOnSP }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"min\":10,\"max\":3600,\"unit_of_measurement\":\"s\""
-            ",\"icon\":\"mdi:timer-edit-outline\"%s",
-            mqttStateTopic, mqttFanOnDurCmd, devBlock);
+        disco.number(buf, sizeof(buf), "fanOnSP", "FAN On SP",
+            mqttFanOnDurCmd, "{{ value_json.fanOnSP }}", 10, 3600, 1, "s", "mdi:timer-edit-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "number", mqttNodeId, "fanOnSP");
         break;
     case 20:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"FAN Off SP\",\"unique_id\":\"fanOffSP\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.fanOffSP }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"min\":10,\"max\":3600,\"unit_of_measurement\":\"s\""
-            ",\"icon\":\"mdi:timer-edit-outline\"%s",
-            mqttStateTopic, mqttFanOffDurCmd, devBlock);
+        disco.number(buf, sizeof(buf), "fanOffSP", "FAN Off SP",
+            mqttFanOffDurCmd, "{{ value_json.fanOffSP }}", 10, 3600, 1, "s", "mdi:timer-edit-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "number", mqttNodeId, "fanOffSP");
         break;
     case 21:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"FAN Status\",\"unique_id\":\"fanSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.fanSt }}\""
-            ",\"icon\":\"mdi:fan-auto\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "fanSt", "FAN Status",
+            "{{ value_json.fanSt }}", nullptr, "mdi:fan-auto");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "fanSt");
         break;
     // ── RTC + heartbeat ───────────────────────────────────────────────────────
     case 22:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"RTC Time\",\"unique_id\":\"rtcTime\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.rtcTime }}\""
-            ",\"command_topic\":\"%s\",\"icon\":\"mdi:clock-outline\"%s",
-            mqttStateTopic, mqttRtcTimeCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "rtcTime", "RTC Time",
+            mqttRtcTimeCmd, "{{ value_json.rtcTime }}", "mdi:clock-outline");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "rtcTime");
         break;
     case 23:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"Heart Beat\",\"unique_id\":\"hbSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.hbSt }}\""
-            ",\"icon\":\"mdi:heart-pulse\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "hbSt", "Heart Beat",
+            "{{ value_json.hbSt }}", nullptr, "mdi:heart-pulse");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "hbSt");
         break;
     // ── Inlet valve ───────────────────────────────────────────────────────────
     case 24:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"Inlet Valve\",\"unique_id\":\"vySt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.vySt }}\""
-            ",\"icon\":\"mdi:valve-open\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "vySt", "Inlet Valve",
+            "{{ value_json.vySt }}", nullptr, "mdi:valve-open");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "vySt");
         break;
     // ── Sensors ───────────────────────────────────────────────────────────────
     case 25:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"pH\",\"unique_id\":\"phVal\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.phVal }}\""
-            ",\"unit_of_measurement\":\"pH\",\"suggested_display_precision\":1"
-            ",\"icon\":\"mdi:ph\"%s",
-            mqttStateTopic, devBlock);
+        disco.sensor(buf, sizeof(buf), "phVal", "pH",
+            "{{ value_json.phVal }}", "pH", nullptr, "mdi:ph", 1);
         HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "phVal");
         break;
     case 26:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"EC\",\"unique_id\":\"ecVal\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.ecVal }}\""
-            ",\"unit_of_measurement\":\"\xc2\xb5S/cm\",\"suggested_display_precision\":2"
-            ",\"icon\":\"mdi:water-opacity\"%s",
-            mqttStateTopic, devBlock);
+        disco.sensor(buf, sizeof(buf), "ecVal", "EC",
+            "{{ value_json.ecVal }}", "\xc2\xb5S/cm", nullptr, "mdi:water-opacity", 2);
         HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "ecVal");
         break;
     case 27:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"Nutrient Temp\",\"unique_id\":\"ttVal\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.ttVal }}\""
-            ",\"unit_of_measurement\":\"\xc2\xb0""C\",\"device_class\":\"temperature\""
-            ",\"suggested_display_precision\":1"
-            ",\"icon\":\"mdi:thermometer\"%s",
-            mqttStateTopic, devBlock);
+        disco.sensor(buf, sizeof(buf), "ttVal", "Nutrient Temp",
+            "{{ value_json.ttVal }}", "\xc2\xb0\x43", "temperature", "mdi:thermometer", 1);
         HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "ttVal");
         break;
     case 28:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"Bin Hi-Hi Level\",\"unique_id\":\"lshhSt\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.lshhSt }}\""
-            ",\"device_class\":\"moisture\""
-            ",\"icon\":\"mdi:waves-arrow-up\"%s",
-            mqttStateTopic, devBlock);
+        disco.binarySensor(buf, sizeof(buf), "lshhSt", "Bin Hi-Hi Level",
+            "{{ value_json.lshhSt }}", "moisture", "mdi:waves-arrow-up");
         HaDiscovery::configTopic(topic, sizeof(topic), "binary_sensor", mqttNodeId, "lshhSt");
         break;
-    // ── Calibration selects (optimistic — no state_topic) ─────────────────────
+    // ── Calibration selects (nullptr valueTemplate = optimistic, no state_topic) ─
     case 29:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"pH Calibration\",\"unique_id\":\"phCal\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"High\",\"Mid\",\"Low\",\"Clear\"]"
-            ",\"icon\":\"mdi:flask\"%s",
-            mqttPhCalCmd, devBlock);
+        disco.select(buf, sizeof(buf), "phCal", "pH Calibration",
+            mqttPhCalCmd, nullptr, phCalOpts, 4, "mdi:flask");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "phCal");
         break;
     case 30:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"EC Calibration\",\"unique_id\":\"ecCal\""
-            ",\"command_topic\":\"%s\""
-            ",\"options\":[\"High\",\"Dry\",\"Low\",\"Clear\"]"
-            ",\"icon\":\"mdi:flask\"%s",
-            mqttEcCalCmd, devBlock);
+        disco.select(buf, sizeof(buf), "ecCal", "EC Calibration",
+            mqttEcCalCmd, nullptr, ecCalOpts, 4, "mdi:flask");
         HaDiscovery::configTopic(topic, sizeof(topic), "select", mqttNodeId, "ecCal");
         break;
-    // ── Calibration timestamps (datetime entities — render as formatted datetime in HA)
-    // command_topic required by HA datetime; ESP ignores commands (state comes from state_topic)
+    // ── Calibration timestamps (datetime; ESP ignores commands from HA) ───────
     case 31:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"pH Cal High\",\"unique_id\":\"phCalHigh\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.phCalHigh }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttPhCalHighDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "phCalHigh", "pH Cal High",
+            mqttPhCalHighDtCmd, "{{ value_json.phCalHigh }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "phCalHigh");
         break;
     case 32:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"pH Cal Mid\",\"unique_id\":\"phCalMid\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.phCalMid }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttPhCalMidDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "phCalMid", "pH Cal Mid",
+            mqttPhCalMidDtCmd, "{{ value_json.phCalMid }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "phCalMid");
         break;
     case 33:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"pH Cal Low\",\"unique_id\":\"phCalLow\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.phCalLow }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttPhCalLowDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "phCalLow", "pH Cal Low",
+            mqttPhCalLowDtCmd, "{{ value_json.phCalLow }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "phCalLow");
         break;
     case 34:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"EC Cal Dry\",\"unique_id\":\"ecCalDry\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.ecCalDry }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttEcCalDryDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "ecCalDry", "EC Cal Dry",
+            mqttEcCalDryDtCmd, "{{ value_json.ecCalDry }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "ecCalDry");
         break;
     case 35:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"EC Cal High\",\"unique_id\":\"ecCalHigh\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.ecCalHigh }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttEcCalHighDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "ecCalHigh", "EC Cal High",
+            mqttEcCalHighDtCmd, "{{ value_json.ecCalHigh }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "ecCalHigh");
         break;
     case 36:
-        snprintf(buf, sizeof(buf),
-            "{\"name\":\"EC Cal Low\",\"unique_id\":\"ecCalLow\""
-            ",\"state_topic\":\"%s\",\"value_template\":\"{{ value_json.ecCalLow }}\""
-            ",\"command_topic\":\"%s\""
-            ",\"icon\":\"mdi:calendar-check\"%s",
-            mqttStateTopic, mqttEcCalLowDtCmd, devBlock);
+        disco.datetime(buf, sizeof(buf), "ecCalLow", "EC Cal Low",
+            mqttEcCalLowDtCmd, "{{ value_json.ecCalLow }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "ecCalLow");
         LOG_INFO("discovery complete (37 entities)");
         break;
@@ -692,18 +551,8 @@ static void publishDiscoveryStep(int step, const char* devBlock) {
 static void mqttTask(void*) {
     LOG_INFO("mqttTask core:", xPortGetCoreID());
 
-    // Build device block suffix once; shared by all 24 snprintf discovery payloads.
-    // Format: ,"availability_topic":"...","device":{"identifiers":["..."],...}}
-    // The trailing }} closes both the device object and the outer entity object.
-    char devBlock[220];
-    snprintf(devBlock, sizeof(devBlock),
-        ",\"availability_topic\":\"%s\""
-        ",\"device\":{\"identifiers\":[\"%s\"]"
-        ",\"name\":\"%s\""
-        ",\"manufacturer\":\"%s\""
-        ",\"model\":\"%s\""
-        ",\"sw_version\":\"%s\"}}",
-        mqttAvailTopic, mqttNodeId, APP_NAME, MANUFACTURER, MODEL, APPVERSION);
+    HaDiscovery::Device dev{ mqttNodeId, APP_NAME, MANUFACTURER, MODEL, APPVERSION };
+    HaDiscovery disco(dev, mqttStateTopic, mqttAvailTopic);
 
     haClient.begin();
 
@@ -735,7 +584,7 @@ static void mqttTask(void*) {
         if (discStep >= 0 && haClient.isConnected() &&
                 millis() - discLastStep >= 50) {
             discLastStep = millis();
-            publishDiscoveryStep(discStep++, devBlock);
+            publishDiscoveryStep(discStep++, disco);
             if (discStep >= kDiscSteps) discStep = -1;
         }
 

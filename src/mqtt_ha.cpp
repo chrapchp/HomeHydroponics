@@ -187,16 +187,17 @@ bool HaDiscovery::sensor(char* buf, size_t len,
                           const char* uniqueId, const char* name,
                           const char* valueTemplate,
                           const char* unit, const char* deviceClass,
-                          const char* icon) const {
+                          const char* icon, int displayPrecision) const {
     JsonDocument doc;
     doc["name"]           = name;
     doc["unique_id"]      = uniqueId;
     doc["state_topic"]    = _stateTopic;
     doc["value_template"] = valueTemplate;
-    if (unit)        doc["unit_of_measurement"] = unit;
-    if (deviceClass) doc["device_class"]        = deviceClass;
-    if (icon)        doc["icon"]                = icon;
-    if (_availTopic) doc["availability_topic"]  = _availTopic;
+    if (unit)                 doc["unit_of_measurement"]       = unit;
+    if (deviceClass)          doc["device_class"]              = deviceClass;
+    if (icon)                 doc["icon"]                      = icon;
+    if (displayPrecision >= 0) doc["suggested_display_precision"] = displayPrecision;
+    if (_availTopic)          doc["availability_topic"]        = _availTopic;
     appendDevice(doc.as<JsonObject>(), _device);
     return serializeJson(doc, buf, len) < len;
 }
@@ -227,8 +228,10 @@ bool HaDiscovery::select(char* buf, size_t len,
     JsonDocument doc;
     doc["name"]           = name;
     doc["unique_id"]      = uniqueId;
-    doc["state_topic"]    = _stateTopic;
-    doc["value_template"] = valueTemplate;
+    if (valueTemplate) {
+        doc["state_topic"]    = _stateTopic;
+        doc["value_template"] = valueTemplate;
+    }
     doc["command_topic"]  = cmdTopic;
     if (icon)        doc["icon"]               = icon;
     if (_availTopic) doc["availability_topic"] = _availTopic;
@@ -279,6 +282,23 @@ bool HaDiscovery::datetime(char* buf, size_t len,
                             const char* cmdTopic,
                             const char* valueTemplate,
                             const char* icon) const {
+    JsonDocument doc;
+    doc["name"]           = name;
+    doc["unique_id"]      = uniqueId;
+    doc["state_topic"]    = _stateTopic;
+    doc["value_template"] = valueTemplate;
+    doc["command_topic"]  = cmdTopic;
+    if (icon)        doc["icon"]               = icon;
+    if (_availTopic) doc["availability_topic"] = _availTopic;
+    appendDevice(doc.as<JsonObject>(), _device);
+    return serializeJson(doc, buf, len) < len;
+}
+
+bool HaDiscovery::time(char* buf, size_t len,
+                        const char* uniqueId, const char* name,
+                        const char* cmdTopic,
+                        const char* valueTemplate,
+                        const char* icon) const {
     JsonDocument doc;
     doc["name"]           = name;
     doc["unique_id"]      = uniqueId;

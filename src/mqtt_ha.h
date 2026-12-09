@@ -129,12 +129,14 @@ public:
                             const char* uniqueId);
 
     // Numeric sensor: value sourced from stateTopic JSON via valueTemplate
+    // displayPrecision >= 0 adds suggested_display_precision to the payload
     bool sensor(char* buf, size_t len,
                 const char* uniqueId, const char* name,
                 const char* valueTemplate,
-                const char* unit        = nullptr,
-                const char* deviceClass = nullptr,
-                const char* icon        = nullptr) const;
+                const char* unit             = nullptr,
+                const char* deviceClass      = nullptr,
+                const char* icon             = nullptr,
+                int         displayPrecision = -1) const;
 
     // Binary sensor: valueTemplate must yield "ON" or "OFF"
     bool binarySensor(char* buf, size_t len,
@@ -143,7 +145,8 @@ public:
                       const char* deviceClass = nullptr,
                       const char* icon        = nullptr) const;
 
-    // Select entity with a fixed options list
+    // Select entity with a fixed options list.
+    // Pass nullptr for valueTemplate to omit state_topic (optimistic mode).
     bool select(char* buf, size_t len,
                 const char* uniqueId, const char* name,
                 const char* cmdTopic,
@@ -181,6 +184,13 @@ public:
                   const char* cmdTopic,
                   const char* valueTemplate,
                   const char* icon = nullptr) const;
+
+    // HA time-of-day entity (HH:MM:SS state + command)
+    bool time(char* buf, size_t len,
+              const char* uniqueId, const char* name,
+              const char* cmdTopic,
+              const char* valueTemplate,
+              const char* icon = nullptr) const;
 
 private:
     Device      _device;
