@@ -84,7 +84,7 @@ Discovery payload format follows the [Home Assistant MQTT Discovery specificatio
 
 | Direction | Topic | Purpose |
 |---|---|---|
-| Publish (retained) | `homeassistant/<type>/hydroponics/<id>/config` | HA entity discovery (37 entities) |
+| Publish (retained) | `homeassistant/<type>/hydroponics/<id>/config` | HA entity discovery (39 entities) |
 | Publish | `aha/hydroponics/state` | Full JSON state blob every 5 s |
 | Publish (retained) | `aha/hydroponics/avail` | LWT availability (online / offline) |
 | Subscribe | `aha/hydroponics/+/cmd` | All command topics (wildcard) |

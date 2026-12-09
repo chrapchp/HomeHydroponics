@@ -222,6 +222,8 @@ struct SensorData {
     bool     fanSt;
     uint16_t fanOnSP;
     uint16_t fanOffSP;
+    uint16_t fanOnPV;
+    uint16_t fanOffPV;
     // Inlet valve status
     bool     vySt;
     // Bin level
@@ -287,7 +289,7 @@ static MqttHa haClient(mqttBroker, mqttPort, deviceID);
 
 // ─── Core 0: MQTT task ────────────────────────────────────────────────────────
 
-static constexpr int kDiscSteps = 37;
+static constexpr int kDiscSteps = 39;
 
 
 // It closes both the device object AND the outer entity object.
@@ -541,7 +543,18 @@ static void publishDiscoveryStep(int step, const HaDiscovery& disco) {
         disco.datetime(buf, sizeof(buf), "ecCalLow", "EC Cal Low",
             mqttEcCalLowDtCmd, "{{ value_json.ecCalLow }}", "mdi:calendar-check");
         HaDiscovery::configTopic(topic, sizeof(topic), "datetime", mqttNodeId, "ecCalLow");
-        LOG_INFO("discovery complete (37 entities)");
+        break;
+    // ── Fan PV (elapsed timer counters, mirroring CP On/Off PV) ──────────────
+    case 37:
+        disco.sensor(buf, sizeof(buf), "fanOnPV", "FAN On PV",
+            "{{ value_json.fanOnPV }}", "s", nullptr, "mdi:timer-refresh-outline");
+        HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "fanOnPV");
+        break;
+    case 38:
+        disco.sensor(buf, sizeof(buf), "fanOffPV", "FAN Off PV",
+            "{{ value_json.fanOffPV }}", "s", nullptr, "mdi:timer-refresh-outline");
+        HaDiscovery::configTopic(topic, sizeof(topic), "sensor", mqttNodeId, "fanOffPV");
+        LOG_INFO("discovery complete (39 entities)");
         break;
     default: return;
     }
@@ -617,10 +630,12 @@ static void mqttTask(void*) {
                 doc["hpOffTime"] = sd.hpOffTime;
                 doc["hpSt"]      = sd.hpSt    ? "ON" : "OFF";
                 // FAN
-                doc["fanHOA"]  = hoaIndexToString(sd.fanHoa);
-                doc["fanOnSP"] = sd.fanOnSP;
-                doc["fanOffSP"]= sd.fanOffSP;
-                doc["fanSt"]   = sd.fanSt   ? "ON" : "OFF";
+                doc["fanHOA"]   = hoaIndexToString(sd.fanHoa);
+                doc["fanOnSP"]  = sd.fanOnSP;
+                doc["fanOffSP"] = sd.fanOffSP;
+                doc["fanOnPV"]  = sd.fanOnPV;
+                doc["fanOffPV"] = sd.fanOffPV;
+                doc["fanSt"]    = sd.fanSt   ? "ON" : "OFF";
                 // Inlet valve + bin level
                 doc["vySt"]    = sd.vySt    ? "ON" : "OFF";
                 doc["lshhSt"]  = sd.lshhSt  ? "ON" : "OFF";
@@ -1108,8 +1123,10 @@ void loop() {
 
     sd.fanHoa   = s_fanHoa;
     sd.fanSt    = FY_001.isActive();
-    sd.fanOnSP  = (uint16_t)(FY_001.getActiveDuration()   / 1000);
-    sd.fanOffSP = (uint16_t)(FY_001.getInActiveDuration() / 1000);
+    sd.fanOnSP  = (uint16_t)(FY_001.getActiveDuration()            / 1000);
+    sd.fanOffSP = (uint16_t)(FY_001.getInActiveDuration()          / 1000);
+    sd.fanOnPV  = (uint16_t)(FY_001.getCurrentActiveDuration()     / 1000);
+    sd.fanOffPV = (uint16_t)(FY_001.getCurrentInactiveDuration()   / 1000);
 
     sd.vySt   = VY_001A.isActive();
     sd.lshhSt = (LSHH_001.getSample() == LOW);  // LOW = bin at or above hi-hi
