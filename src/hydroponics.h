@@ -3,14 +3,14 @@
  * @version     0.1
  * @date        2022Mar18
  * @author      pjc
-
  *
  * @description
-
  */
 
-// #define DEFAULT_MAC_KEY = ESS {0x68, 0x79, 0x64, 0x72, 0x6F, 0x70}
-// #define DEFAULT_MAC_KEY {0x0A, 0xE2, 0x5E, 0xE1, 0x00, 0xA6}
+#pragma once
+
+#include "secrets.h"
+#include <ArduinoJson.h>
 
 static IPAddress defaultIP(192, 168, 1, 177);
 static IPAddress defaultGateway(192, 168, 1, 254);
@@ -19,30 +19,55 @@ static IPAddress defaultMQTT(192, 168, 1, 81);
 
 uint8_t defaultMAC[] = {0xDE, 0xAD, 0xBE, 0x00, 0x01, 0xFC};
 
-// byte defaultMAC[] = DEFAULT_MAC_KEY = ESS;
+#define PUBLISH_INTERVAL 5000
+#define RTC_DS32_ADDR    0x68
 
-#include <PubSubClient.h>
-#include <ArduinoJson.h>
-#include <ArduinoHA.h>
-
-#define PUBLISH_INTERVAL 5000 // 5 seconds
-#define MQTT_MSG_IN_SZ 300
-#define MQTT_STORE_SZ 550
-#define MQTT_TX_SZ 500
-
-#define RTC_DS32_ADDR 0x68 // I2C address for DS3232RTC
-// char mqttMsgOut[200];
-
-// static const constexpr char *mqttEUSendTopic = "Home/Hydroponic/Controller/EU";
-// static const constexpr char *mqttStatusSendTopic = "Home/Hydroponic/Controller/Status";
-// static const constexpr char *hostCommandTopic = "Home/Hydroponic/Controller/HostCommand";
 static const constexpr char *deviceID = "HydroController001";
-static const constexpr char *connectedMsg = "Connected";
 
 static const char *hoaOptions = "Hand;Off;Auto";
 static const char *calOptions = "High;Mid-Dry;Low;Clear";
 static const char *customStateTopic = "aha/deadbe0001fc/batch/state";
-static const char *customCmdTopic = "aha/deadbe0001fc/calibrate/cmd_t";
+static const char *customCmdTopic   = "aha/deadbe0001fc/calibrate/cmd_t";
+
+// IDF MQTT — broker / shared topics
+static const constexpr char     *mqttBroker         = "192.168.1.81";
+static const constexpr uint16_t  mqttPort            = 1883;
+static const constexpr char     *mqttNodeId          = "hydroponics";
+static const constexpr char     *mqttStateTopic      = "aha/hydroponics/state";
+static const constexpr char     *mqttAvailTopic      = "aha/hydroponics/avail";
+
+// IDF MQTT — command topics (one per writable entity)
+static const constexpr char     *mqttResetDefaultsCmd = "aha/hydroponics/reset_defaults/cmd";
+static const constexpr char     *mqttCpHoaCmd         = "aha/hydroponics/cp_hoa/cmd";
+static const constexpr char     *mqttSaLEDHoaCmd      = "aha/hydroponics/sa_led_hoa/cmd";
+static const constexpr char     *mqttGcLEDHoaCmd      = "aha/hydroponics/gc_led_hoa/cmd";
+static const constexpr char     *mqttHpHoaCmd         = "aha/hydroponics/hp_hoa/cmd";
+static const constexpr char     *mqttFanHoaCmd        = "aha/hydroponics/fan_hoa/cmd";
+static const constexpr char     *mqttPhCalCmd         = "aha/hydroponics/ph_cal/cmd";
+static const constexpr char     *mqttEcCalCmd         = "aha/hydroponics/ec_cal/cmd";
+// Read-only datetime display topics (HA datetime requires command_topic; ESP ignores commands)
+static const constexpr char     *mqttPhCalHighDtCmd   = "aha/hydroponics/phCalHighDt/cmd";
+static const constexpr char     *mqttPhCalMidDtCmd    = "aha/hydroponics/phCalMidDt/cmd";
+static const constexpr char     *mqttPhCalLowDtCmd    = "aha/hydroponics/phCalLowDt/cmd";
+static const constexpr char     *mqttEcCalDryDtCmd    = "aha/hydroponics/ecCalDryDt/cmd";
+static const constexpr char     *mqttEcCalHighDtCmd   = "aha/hydroponics/ecCalHighDt/cmd";
+static const constexpr char     *mqttEcCalLowDtCmd    = "aha/hydroponics/ecCalLowDt/cmd";
+static const constexpr char     *mqttCpOnDurCmd       = "aha/hydroponics/cp_on_dur/cmd";
+static const constexpr char     *mqttCpOffDurCmd      = "aha/hydroponics/cp_off_dur/cmd";
+static const constexpr char     *mqttFanOnDurCmd      = "aha/hydroponics/fan_on_dur/cmd";
+static const constexpr char     *mqttFanOffDurCmd     = "aha/hydroponics/fan_off_dur/cmd";
+static const constexpr char     *mqttGcLEDOnCmd       = "aha/hydroponics/gc_led_on/cmd";
+static const constexpr char     *mqttGcLEDOffCmd      = "aha/hydroponics/gc_led_off/cmd";
+static const constexpr char     *mqttRtcTimeCmd       = "aha/hydroponics/rtc_time/cmd";
+// SA LED, GC LED, HP — time-of-day scheduling (HH:MM:SS from HA time entity)
+static const constexpr char     *mqttSaOnTimeCmd      = "aha/hydroponics/sa_on_time/cmd";
+static const constexpr char     *mqttSaOffTimeCmd     = "aha/hydroponics/sa_off_time/cmd";
+static const constexpr char     *mqttGcOnTimeCmd      = "aha/hydroponics/gc_on_time/cmd";
+static const constexpr char     *mqttGcOffTimeCmd     = "aha/hydroponics/gc_off_time/cmd";
+static const constexpr char     *mqttHpOnTimeCmd      = "aha/hydroponics/hp_on_time/cmd";
+static const constexpr char     *mqttHpOffTimeCmd     = "aha/hydroponics/hp_off_time/cmd";
+
+// Timezone handled by JChristensen/Timezone library in main.cpp (usMT)
 
 // Persistence keys
 static const constexpr char *appConfigured = "appConfigured";
@@ -64,6 +89,12 @@ static const constexpr char *FAN_ON_DURATION_KEY = "fanOnDur";
 static const constexpr char *FAN_OFF_DURATION_KEY = "fanOffDur";
 static const constexpr char *CIRCULATION_PUMP_ON_DURATION_KEY = "cpOnDur";
 static const constexpr char *CIRCULATION_PUMP_OFF_DURATION_KEY = "cpOffDur";
+static const constexpr char *SA_LED_ON_DURATION_KEY  = "saOnDur";
+static const constexpr char *SA_LED_OFF_DURATION_KEY = "saOffDur";
+static const constexpr char *GC_LED_ON_DURATION_KEY  = "gcOnDur";
+static const constexpr char *GC_LED_OFF_DURATION_KEY = "gcOffDur";
+static const constexpr char *HP_ON_DURATION_KEY      = "hpOnDur";
+static const constexpr char *HP_OFF_DURATION_KEY     = "hpOffDur";
 static const constexpr char *RESET_TO_DEFAULTS_KEY = "resetDefaults";
 static const constexpr char *INLET_VALVE_KEY = "inletValve";
 
@@ -79,8 +110,6 @@ static const constexpr char *APPVERSION = "2.0.0";
 static const constexpr char *MODEL = "ESP32-S3-N8R8";
 static const constexpr char *APP_NAME = "Hydro";
 static const constexpr char *MANUFACTURER = "Cogito";
-
-boolean mqttReconnect();
 
 inline constexpr int CALIBRATE_HIGH = 1;
 inline constexpr int CALIBRATE_MID = 2;
@@ -124,6 +153,14 @@ inline constexpr uint16_t DEFAULT_FAN_OFF_DURATION = 30 * 60;              // 30
 inline constexpr uint16_t DEFAULT_DRAIN_PUMP_ON_DURATION = 5 * 60;
 inline constexpr uint16_t DEFAULT_DRAIN_PUMP_OFF_DURATION = 10 * 60;
 inline constexpr uint16_t DEFAULT_HEARTBEAT_DURATION = 2; // seconds
+// SA LED, GC LED, HP — time-of-day on/off (minutes since midnight, 0–1439)
+// Stored in NVS as uint16_t via SA_LED_ON_DURATION_KEY etc.
+inline constexpr uint16_t DEFAULT_SA_LED_ON_MINS  =  5 * 60;  //  5:00 local
+inline constexpr uint16_t DEFAULT_SA_LED_OFF_MINS = 23 * 60;  // 23:00 local
+inline constexpr uint16_t DEFAULT_GC_LED_ON_MINS  =  5 * 60;  //  5:00 local
+inline constexpr uint16_t DEFAULT_GC_LED_OFF_MINS = 23 * 60;  // 23:00 local
+inline constexpr uint16_t DEFAULT_HP_ON_MINS      =  8 * 60;  //  8:00 local
+inline constexpr uint16_t DEFAULT_HP_OFF_MINS     = 17 * 60;  // 17:00 local
 
 // inline constexpr uint16_t  DEFAULT_PH_AUTO_VOLUME = 5;    // ml
 // inline constexpr uint16_t  DEFAULT_PH_AUTO_INTERVAL = 60; // s
