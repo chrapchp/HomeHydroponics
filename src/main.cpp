@@ -327,9 +327,9 @@ static void doPHCalibration(int8_t mode) {
 
 static void doECCalibration(int8_t mode) {
     switch (mode) {
-    case CALIBRATE_HIGH:  updateCalEpoch(AT_002.calibrateHigh(), EC_HIGH_CAL_EPOCH_KEY, &s_ecCalHigh); break;
+    case CALIBRATE_HIGH:  updateCalEpoch(AT_002.calibrateHigh(12880), EC_HIGH_CAL_EPOCH_KEY, &s_ecCalHigh); break;
     case CALIBRATE_DRY:   updateCalEpoch(AT_002.calibrateDry(),  EC_DRY_CAL_EPOCH_KEY,  &s_ecCalDry);  break;
-    case CALIBRATE_LOW:   updateCalEpoch(AT_002.calibrateLow(),  EC_LOW_CAL_EPOCH_KEY,  &s_ecCalLow);  break;
+    case CALIBRATE_LOW:   updateCalEpoch(AT_002.calibrateLow(1413),  EC_LOW_CAL_EPOCH_KEY,  &s_ecCalLow);  break;
     case CALIBRATE_CLEAR:
         AT_002.calibrateClear();
         s_ecCalHigh = s_ecCalDry = s_ecCalLow = 0;
